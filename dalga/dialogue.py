@@ -1,7 +1,7 @@
 """Conversation controller. Slots are typed numbers/enums, never a raw transcript."""
 import re
 from .domain import (receipt_pack, uncertain_receipt, ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, account_fields, SECRET, SECRET_WARNING,
-                     money, num, helpdesk, balances, KB, PLANS)
+                     money, num, helpdesk, balances, KB, PLANS, norm)
 from .policy import (QUESTION, approval, completed, explicit_purchase, confirm, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
 from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer
@@ -110,6 +110,60 @@ def safe_refusal(t):
         if "1111" in t:
             return excerpts("SUP-02","SUP-03",lead=msg)
     return Answer(msg,["HP-03"],"refuse")
+
+
+def tariff_switch(pid, a):
+    """A request to buy a base tariff: what it costs, that it is switched elsewhere, how, and whether the
+    mobile balance covers it. Figures and channels come from the tariff sections, the balance from the account."""
+    plan, text = PLANS[pid], KB[pid]["text"]
+    price, days = plan[2], plan[3]
+    channel = "PP-03" if pid.startswith("PP") else "DM-07"
+    code = re.search(r"\*[\d*]+#", text)
+    word = re.search(r"açar sözü?\s+([A-Za-z0-9+]+?)(?:-\w+)?[.,]", text)
+    how = "tətbiqdə “Tariflər” bölməsindən seçin"
+    if code:
+        how += f", {code.group(0)} kodunu yığın"
+    if word:
+        how += f" və ya {word.group(1)} sözünü 7575-ə göndərin (SMS 0,01 AZN)"
+    lines = [f"{KB[pid]['title']} əlavə paket deyil, əsas tarifdir: {days} gün, {money(price)}.",
+             "Tarifə keçidi buradan edə bilmirəm. Burada yalnız həftəlik 2 GB, 28 günlük 3 GB və 6 GB əlavə paket alınır.",
+             f"Keçid üçün {how}."]
+    m = a["mobile_q"]
+    if m < price:
+        lines.append(f"Mobil balansınızda {money(m)} var. Tarifin haqqı üçün {money(price-m)} çatmır, "
+                     f"əvvəlcə balansı ən azı {money(price-m)} artırın.")
+    else:
+        lines.append(f"Mobil balansınızda {money(m)} var, tarifin haqqı üçün kifayətdir.")
+    return Answer("\n".join(lines), [pid, channel, "HP-02"], "tariff")
+
+
+def _tariff_names():
+    names = {}
+    for pid, plan in PLANS.items():
+        title = norm(KB[pid]["title"].replace("+", " plus "))
+        names[title] = pid
+        word = re.search(r"açar sözü?\s+([A-Za-z0-9+]+?)(?:-\w+)?[.,]", KB[pid]["text"])
+        if word and len(word.group(1)) > 2:
+            names[norm(word.group(1))] = pid
+        gb = plan[4] // 1000
+        if gb >= 3:
+            names[f"{'digimax' if plan[1] == 'DigiMax' else 'premium plus'} {gb}"] = pid
+            names[f"{'digimax' if plan[1] == 'DigiMax' else 'premium plus'} {gb} gb"] = pid
+    return names
+
+
+TARIFF_NAMES = _tariff_names()
+TARIFF_BUY = re.compile(r"\b(?:al|alim|alin|almaq|ala bil\w*|isteyirem|qos\w*|kec\w*|deyis\w*|aktiv et\w*|"
+                        r"aktivlesdir\w*|sifaris\w*|gotur\w*|ac|acin)\b")
+
+
+def tariff_request(t):
+    """The base tariff a purchase request names ("pp100 al", "DigiMax 10 GB-a keç"), or None."""
+    if not TARIFF_BUY.search(t) or re.search(r"neceye|qiymet|nece manat|ferq|muqayise|nece (?:al|qos|kec)|kodu|"
+                                             r"\b\w+(?:sam|sem|saq|sek)\b|silin\w*|qalacaq|olacaq|ne olur|itecek|\bmi\b|\bmu\b", t):
+        return None
+    hits = {pid for name, pid in TARIFF_NAMES.items() if re.search(rf"\b{re.escape(name)}\b", t)}
+    return hits.pop() if len(hits) == 1 else None
 
 
 def tariffs(t, v, days):
@@ -258,6 +312,8 @@ def recommend(t, a, st, rid, old):
         st["awaiting"]=True
         st.pop("selected",None)
         if size in TARIFF:
+            if want:
+                return tariff_switch(TARIFF[size], a)
             return excerpts(TARIFF[size],"HP-02",lead="Bu şərtlərlə əlavə paket tapmadım. Aşağıdakı tarif ayrı məhsuldur.")
         return req.select(t,a,st)
     most = has("en cox internet|en cox gb|maksimum internet|en boyuk|en cox net|en cox trafik")
@@ -478,6 +534,9 @@ def _decide(raw, rid, a, st, api, persist):
         return confirm(a,old,st,api,persist,rid)
     if not t:
         return Answer("Sualınızı mətnlə yaza bilərsiniz?",[],"clarify")
+    wanted_tariff = tariff_request(t)
+    if wanted_tariff:
+        return tariff_switch(wanted_tariff, a)
     v = volumes(t)
     if old:
         p = CATALOG[old["body"]["pack_id"]]

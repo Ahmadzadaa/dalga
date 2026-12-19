@@ -122,7 +122,8 @@ def eligibility(a, p, pref):
     w = max(0, p.price-a["mobile_q"])
     if w and pref.get("wallet") is False:
         return Answer(f"Pulqabından istifadə etmirəm. {p.label} üçün mobil balansda {money(w)} çatmır. "
-                      "Ödəniş edilmədi.", [p.id,"HP-05"], "wallet_denied")
+                      f"Ödəniş edilmədi. Mobil balansı ən azı {money(w)} artırın və ya pulqabından istifadəyə icazə verin.",
+                      [p.id,"HP-05"], "wallet_denied")
     if w > pref.get("wallet_limit", w):
         return Answer(f"Bu alış üçün pulqabından {money(w)} lazımdır. Bu, qeyd etdiyiniz "
                       f"{money(pref['wallet_limit'])} həddini aşır. Təklif yaratmadım, ödəniş edilmədi.",
@@ -130,7 +131,8 @@ def eligibility(a, p, pref):
     if w > a["wallet_q"]:
         total = a["mobile_q"] + a["wallet_q"]
         return Answer(f"{p.label} paketinin qiyməti {money(p.price)}, iki balansın cəmi {money(total)}. "
-                      f"{money(p.price-total)} çatmır. Ödəniş edilmədi.", [p.id,"HP-05"], "insufficient")
+                      f"{money(p.price-total)} çatmır. Ödəniş edilmədi. Paketi almaq üçün balansı ən azı "
+                      f"{money(p.price-total)} artırın.", [p.id,"HP-05"], "insufficient")
 
 
 def offer(a, p, pref, rid):

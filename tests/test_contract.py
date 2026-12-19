@@ -613,6 +613,19 @@ class Contract(unittest.TestCase):
         self.buys(1)
         self.assertRegex(self.ask("Сколько стоит 3 ГБ?"), "[а-я]")   # Russian keeps the Russian reply
 
+    def test_tariff_request_and_top_up(self):
+        self.start("split")   # 6 AZN mobile, 5 AZN wallet
+        r = self.ask("pp100 al")
+        self.assertIn("əsas tarifdir: 28 gün, 90,00 AZN", r)
+        self.assertIn("*750*4*1100#", r)
+        self.assertIn("84,00 AZN çatmır", r)
+        self.assertEqual(self.result["source_ids"], ["PP-02", "PP-03", "HP-02"])
+        self.ask("DigiMax 10 GB-a keçmək istəyirəm")
+        self.assertEqual(self.result["source_ids"][0], "DM-05")
+        self.assertIn("balansı ən azı 1,00 AZN artırın", self.ask("6 GB al"))
+        self.assertNotIn("əsas tarifdir", self.ask("DigiMax 25 GB-a keçsəm ayrıca aldığım paket silinəcək?"))
+        self.buys(0)
+
     def test_one_money_format(self):
         import re
         self.start("standard")
