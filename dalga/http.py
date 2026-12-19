@@ -132,9 +132,13 @@ class App:
         except (ValueError,OverflowError,RecursionError):
             code,mime,body = "400 Bad Request","application/json",b'{"error":"invalid_request"}'
         except Exception as err:
-            # Never log a request, its token, a response, or upstream exception details.
+            # Never log a request, its token, a response, or upstream exception details. Never answer 5xx:
+            # /chat gets the 200 support fallback, anything else a 400.
             print("application_error",type(err).__name__,flush=True)
-            code,mime,body = "503 Service Unavailable","application/json",b'{"error":"unavailable"}'
+            if env.get("PATH_INFO","")=="/chat" and env.get("REQUEST_METHOD")=="POST":
+                code,mime,body = "200 OK","application/json",dump(fallback()).encode()
+            else:
+                code,mime,body = "400 Bad Request","application/json",b'{"error":"invalid_request"}'
         start(code,[("Content-Type",mime+"; charset=utf-8"),("Content-Length",str(len(body))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
                     ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),

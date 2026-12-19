@@ -414,6 +414,29 @@ class Contract(unittest.TestCase):
         self.assertIn("no offer", self.ask("yes"))
         self.buys(1)
 
+    def test_pii_is_masked_and_kb_untouched(self):
+        from dalga.domain import mask_pii
+        masked = mask_pii("050 123 45 67, +994551234567, 4169 7388 1234 5678, FİN 5ABC12D, PIN kodum 1234")
+        for raw in ("123 45 67", "551234567", "4169", "5ABC12D", "1234"):
+            self.assertNotIn(raw, masked)
+        self.assertTrue(all(mask_pii(r["text"]) == r["text"] for r in KB.values()))
+
+    def test_stale_quote_is_requoted_not_sent(self):
+        from unittest.mock import patch
+        from dalga.gateway import Account
+        self.start("split")
+        self.quote()
+        real = Account.read
+        def bumped(acc):
+            a = real(acc)
+            if a: a = dict(a, version=a["version"]+1, mobile_q=a["mobile_q"]+500)
+            return a
+        with patch.object(Account, "read", bumped), patch.object(Account, "activate") as debit:
+            reply = self.ask("Bəli")
+            debit.assert_not_called()
+        self.assertIn("köhnə təklifi göndərmədim", reply)
+        self.buys(0)
+
     def test_one_money_format(self):
         import re
         self.start("standard")

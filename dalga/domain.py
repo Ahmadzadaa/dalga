@@ -70,6 +70,23 @@ TARIFF = {300: "DM-01", 1000: "DM-02", 3000: "DM-03", 5000: "DM-04",
           10000: "DM-05", 25000: "DM-06", 60000: "PP-01", 100000: "PP-02"}
 
 
+# Personal data never leaves in a reply or reaches the replay store: mobile numbers, card numbers,
+# FIN codes and PINs are masked. Public service numbers from the KB (e.g. *111*1*7#, 2112, 012 490 49 49)
+# do not match these shapes.
+PII = [
+    (re.compile(r"(?<![\d*#])(?:\+?994[\s-]?|0)(?:10|50|51|55|60|70|77|99)[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)"), "[nömrə gizlədildi]"),
+    (re.compile(r"(?<![\d*#])(?:\d{4}[ -]){3}\d{1,7}(?!\d)|(?<![\d*#])\d{13,19}(?!\d)"), "[kart gizlədildi]"),
+    (re.compile(r"(?i)\b(pin|puk|пин|şifrə|sifre|parol)(\w*\W+(?:\w+\W+)?)\d{4,8}\b"), r"\1\2[gizlədildi]"),
+    (re.compile(r"\b(?=[0-9A-Z]*\d)(?=[0-9A-Z]*[A-Z])[0-9A-HJ-NP-Z]{7}\b"), "[FİN gizlədildi]"),
+]
+
+
+def mask_pii(text):
+    for rx, repl in PII:
+        text = rx.sub(repl, text)
+    return text
+
+
 @dataclass
 class Answer:
     reply: str
@@ -78,6 +95,7 @@ class Answer:
     card: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        self.reply = mask_pii(self.reply)
         self.sources = list(dict.fromkeys(self.sources))
         if any(k not in KB for k in self.sources) or not self.reply.strip():
             raise ValueError("Unknown citation or empty reply")
