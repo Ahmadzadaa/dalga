@@ -598,6 +598,21 @@ class Contract(unittest.TestCase):
         self.assertNotIn("təsdiq", self.ask("3 GB"))   # no purchase words: information only
         self.buys(0)
 
+    def test_azerbaijani_in_cyrillic(self):
+        from dalga.cyrillic import to_azerbaijani
+        self.assertEqual(to_azerbaijani("Һәфтәлик пакет нечәјәдир"), "Həftəlik paket neçəyədir")
+        self.assertEqual(to_azerbaijani("Интернетим ишлемир"), "Internetim işlemir")   # Russian keyboard: е for ә
+        for ru in ("Сколько стоит 3 ГБ?", "Нет, не надо", "Да", "Не работает интернет", "Хочу подключить пакет"):
+            self.assertIsNone(to_azerbaijani(ru), ru)
+        self.start("standard")
+        self.assertIn("9,00 AZN", self.ask("3 ГБ пакет нечәјәдир?"))
+        self.assertIn("NET-01", self.result["source_ids"])
+        self.assertIn("təsdiqləyirsiniz", self.ask("хефтелик 2 гб истейирем"))
+        self.buys(0)
+        self.assertIn("aktivləşdirildi", self.ask("Бәли"))
+        self.buys(1)
+        self.assertRegex(self.ask("Сколько стоит 3 ГБ?"), "[а-я]")   # Russian keeps the Russian reply
+
     def test_one_money_format(self):
         import re
         self.start("standard")

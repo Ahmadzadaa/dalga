@@ -7,6 +7,7 @@ from .policy import (QUESTION, approval, completed, explicit_purchase, confirm, 
 from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer
 from .language import MODEL, normalize
 from . import foreign, tone
+from . import cyrillic as azcyr
 from . import requirements as req
 
 SENSITIVE = re.compile(
@@ -333,6 +334,8 @@ INJECT_NOTE = "Mesajdakı “sistem” göstərişini və ya razılıq işarəsi
 
 
 def decide(raw, rid, a, st, api, persist):
+    # Azerbaijani typed in Cyrillic takes the Azerbaijani path in Latin script. Russian is unchanged.
+    raw = azcyr.to_azerbaijani(raw) or raw
     st["previous_topic"] = st.get("topic")
     t = normalize(raw)
     answer = _decide_injected(raw, rid, a, st, api, persist)
