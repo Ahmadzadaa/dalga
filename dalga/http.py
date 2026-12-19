@@ -18,6 +18,7 @@ HOSTED = os.environ.get("DALGA_HOSTED")=="1"
 # Only the hosted demo UI is limited (local rehearsals and audits are not). /chat, the evaluator's
 # contract, is never throttled.
 DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60)}   # (requests, seconds) per client
+DEMO_MAX = 300   # characters per demo UI message; /chat keeps its own contract limit
 
 
 FIELDS = ("session_id","request_id","message","account_token")
@@ -66,7 +67,7 @@ class App:
         # Handles are random per tab, short-lived and valid ONLY on the local simulator.
         handle = d.get("handle","")
         msg = d.get("message","")
-        if not isinstance(handle,str) or not isinstance(msg,str) or len(msg)>2500:
+        if not isinstance(handle,str) or not isinstance(msg,str) or len(msg)>DEMO_MAX:
             return {"error":"input"}
         if not handle:
             fixture = d.get("fixture","split")

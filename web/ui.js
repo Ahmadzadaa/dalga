@@ -726,7 +726,7 @@ async function restart(){
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function send(text){
-  text = text.trim();
+  text = text.trim().slice(0, 300);   // same limit as the server (DEMO_MAX)
   if (S.busy || !text) return;
   if (!S.handle){ await start(); if (!S.handle) return; }
   for (const b of document.querySelectorAll("#thread .act")){ b.disabled = true; b.classList.add("stale"); }
