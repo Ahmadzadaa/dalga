@@ -361,7 +361,7 @@ def _decide(raw, rid, a, st, api, persist):
         if not old:
             return Answer("Hazırda təsdiqlənəcək təklif yoxdur. Yeni alış üçün paketi seçin. Ödəniş göndərmədim.",
                           ["HP-06"],"no_quote")
-        return confirm(a,old,st,api,persist)
+        return confirm(a,old,st,api,persist,rid)
     if not t:
         return Answer("Sualınızı mətnlə yaza bilərsiniz?",[],"clarify")
     wallet = wallet_rule(t)

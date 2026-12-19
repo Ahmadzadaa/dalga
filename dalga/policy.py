@@ -194,13 +194,22 @@ def unresolved():
                     "Alışın nəticəsini təsdiqləyə bilmirəm. Təkrar ödəniş göndərmirəm.", ["HP-07"])
 
 
-def confirm(a, op, state, api, persist):
+def confirm(a, op, state, api, persist, rid=None):
     b = op["body"]
     p = CATALOG[b["pack_id"]]
     if (time.time() >= op["expires"] or a["version"] != b["version"]
             or op["before"] != [a["mobile_q"], a["wallet_q"], a["tariff"]]):
-        return Answer("Təklifin vaxtı bitib və ya hesab dəyişib. Ödəniş göndərmədim. "
-                      "Yeni təklif üçün paketi yenidən seçin.", ["HP-06"], "stale")
+        # The account was read again for this "yes" and differs from the quote: never send the old
+        # quote. Explain a block or shortfall, otherwise quote again with the current balances.
+        lead = ("Hesabınız təklifdən sonra dəyişib, köhnə təklifi göndərmədim. Ödəniş edilmədi."
+                if a["version"] != b["version"] or op["before"] != [a["mobile_q"], a["wallet_q"], a["tariff"]]
+                else "Təklifin vaxtı bitib, onu göndərmədim. Ödəniş edilmədi.")
+        # The new quote is given in this message, so it carries this message's request_id.
+        new = offer(a, p, state, rid or op["body"]["quote_request_id"])
+        new.reply = lead + ("\nCari hesaba görə yeni təklif:\n" if new.event == "quote" else " ") + new.reply
+        if new.event != "quote":
+            new.sources = list(dict.fromkeys(new.sources + ["HP-06"]))
+        return new
     blocked = eligibility(a, p, state)
     if blocked:
         return blocked
