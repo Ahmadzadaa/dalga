@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#16142a">
+<meta name="theme-color" content="#221d2d">
 <title>Dalğa · Mobil köməkçi</title>
 <link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script>
 </head>
@@ -43,6 +43,16 @@
 <symbol id="i-sim" viewBox="0 0 24 24"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><rect x="9" y="11" width="6" height="6" rx="1"/></symbol>
 <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7Zm6.5 11.5c.3 2 1 2.7 3 3-2 .3-2.7 1-3 3-.3-2-1-2.7-3-3 2-.3 2.7-1 3-3Z"/></symbol>
 <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+<symbol id="i-headset" viewBox="0 0 24 24"><path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2M4.5 14a2 2 0 0 1 2-2h1v6h-1a2 2 0 0 1-2-2zm15 0a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2zM16.5 18c0 1.7-1.6 2.5-4 2.5"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4m0 0h11l-2 4 2 4h-11"/></symbol>
+<symbol id="i-exit" viewBox="0 0 24 24"><path d="M14 4.5H6.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5H14M10 12h10.5m-3.5-3.5L20.5 12 17 15.5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+<symbol id="i-roam" viewBox="0 0 24 24"><path d="M4 20V9m5 11V5m5 15v-8m5 8V8" stroke-width="2"/><path d="M15 3.5h5v5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15" stroke-width="2.4"/></symbol>
+<symbol id="i-percent" viewBox="0 0 24 24"><path d="M12 2.8l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.9 1 2.9-2.5 1.7-.9 2.9-3-.2L12 21.2l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.9-1-2.9 2.5-1.7.9-2.9 3 .2z"/><path d="m9 15 6-6"/><circle cx="9.3" cy="9.3" r="1"/><circle cx="14.7" cy="14.7" r="1"/></symbol>
 </svg>
 
 <template id="tpl-bot">
@@ -72,6 +82,7 @@
 <div class="phone" id="phone">
 <div class="statusbar" aria-hidden="true"><b id="clock">12:00</b><span class="sig"><i></i><i></i><i></i><i></i></span><span>LTE</span><span class="bat"></span></div>
 
+<div class="app" id="app">
 <main class="screens">
 <section class="screen on" id="home" aria-label="Əsas"></section>
 <section class="screen" id="products" aria-label="Məhsullar"></section>
@@ -89,7 +100,8 @@
 <button class="fab" id="fab" aria-label="Dalğa köməkçisini aç"></button>
 </nav>
 
-<section class="page" id="detail" aria-label="Paket" inert></section>
+<section class="page" id="detail" aria-label="Ətraflı" inert></section>
+</div>
 
 <section class="chat" id="chat" role="dialog" aria-label="Dalğa köməkçisi" inert>
 <header class="chathead">

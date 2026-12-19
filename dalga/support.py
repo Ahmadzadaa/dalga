@@ -27,6 +27,9 @@ def support(t, a, state, intent):
         if state.get("topic") == "roam":
             return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
         return persistent_issue(t, a, state)
+    if (has(r"internet\w*|mobil data|\bnet\b") and has(r"islemir|qosulmur|acilmir|getmir|\bolmur|yoxdur") and
+            not has(r"xaric|rominq|paket\w* (?:al|lazim)|\bgb\b|budce|manat")):
+        return persistent_issue(t, a, state)
     if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztelecom|optik internet|fiber|sim karti\w* it"):
         if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
             return excerpts("PAY-07")

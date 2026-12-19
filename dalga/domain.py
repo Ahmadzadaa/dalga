@@ -142,8 +142,9 @@ PLANS = {p[0]: p for p in [
      (("Yazışma", "WhatsApp", 10000), ("Sosial media", "Facebook, Messenger, Instagram, TikTok, YouTube", 10000),
       ("Rominq", "Xaricdə internet", 2000))),
 ]}
-NOTES = ("GEN-01", "NET-24", "NET-07", "LINE-03", "LINE-04", "LINE-06",
-         "ROAM-01", "ROAM-02", "ROAM-03", "ROAM-04", "ROAM-05", "ROAM-06")
+NOTES = ("GEN-01", "NET-24", "NET-07", "LINE-02", "LINE-03", "LINE-04", "LINE-06",
+         "ROAM-01", "ROAM-02", "ROAM-03", "ROAM-04", "ROAM-05", "ROAM-06",
+         "DM-07", "PP-03", "SUP-01", "SUP-02", "SUP-04")
 
 
 def section(key):

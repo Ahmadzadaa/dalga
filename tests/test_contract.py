@@ -385,6 +385,14 @@ class Contract(unittest.TestCase):
             self.assertIsNone(re.search(r"(?<![\d,.])\d+\s*AZN", reply), (q, reply))
         self.assertIn("8,00 AZN", self.ask("3 GB tarif ilə 3 GB paket arasında fərq nədir?"))
 
+    def test_first_internet_complaint_gets_steps(self):
+        self.start("standard")
+        reply=self.ask("İnternetim işləmir, nə edim?")
+        self.assertIn("BAL-01", self.result["source_ids"])
+        self.assertIn("Operator", reply)
+        self.assertEqual(self.ask("Mənə internet lazımdır.").count("GB"), 1)
+        self.buys(0)
+
     def test_parallel_replay(self):
         self.quote()
         t=self.store.turn(self.sid,"Bəli")

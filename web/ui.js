@@ -40,7 +40,7 @@ function waves(){
   return s;
 }
 
-const dec = n => String(Math.round(n * 100) / 100).replace(".", ",");
+const dec = n => String(Math.round(n * 100) / 100);
 const azn = q => (q / 100).toFixed(2).replace(".", ",") + " ₼";
 const short = q => (q % 100 ? (q / 100).toFixed(2).replace(".", ",") : String(q / 100)) + " ₼";
 const vol = mb => mb >= 1000 ? dec(mb / 1000) + " GB" : mb + " MB";
@@ -69,24 +69,34 @@ const planOf = id => S.cat?.plans.find(p => p.id === id);
 const note = id => S.cat?.notes[id];
 
 /* ---------- shared pieces ---------- */
+const appm = q => (q / 100).toFixed(2) + " ₼";                      // app chrome, as in the reference app: 12.00 ₼
+const apps = q => (q % 100 ? (q / 100).toFixed(2) : String(q / 100)) + " ₼";
 function label(text, more, act){
   return h("div.label", null, h("span", {text}), more && h("button", {on: {click: act}}, more, icon("next")));
 }
-function row(ic, k, v, tone = "", sub = ""){
+function infoBtn(id){
+  return h("button.info", {"aria-label": "Mənbə: " + id, on: {click: e => { e.stopPropagation(); openSource(id); }}}, icon("info"));
+}
+function row(ic, k, v, tone = "", sub = "", src = null){
   return h("div.r" + (tone ? "." + tone : ""), null, icon(ic),
-    h("div.k", null, k, sub && h("small", {text: sub})), h("span.v", {text: v}));
+    h("div.k", null, h("span", {text: k}), src && infoBtn(src), sub && h("small", {text: sub})), h("span.v", {text: v}));
 }
 function planRows(p){
+  const extra = x => x.label === "Yazışma"
+    ? h("div.r", null, icon("net"), h("div.k", null, h("span", {text: "Yazışma"}), h("span.wa", {"aria-label": "WhatsApp"}, icon("bubble")),
+        h("small", {text: x.detail})), h("span.v", {text: vol(x.mb)}))
+    : row(x.label === "Rominq" ? "roam" : "net", x.label, vol(x.mb), x.label === "Rominq" ? "violet" : "", x.detail);
   return h("div.rows", null,
     row("net", "İnternet", vol(p.mb)),
-    row("call", "Ölkədaxili zənglər", group(p.minutes) + " dəq.", "violet"),
-    row("sms", "Ölkədaxili SMS", group(p.sms) + " SMS", "teal"),
-    p.extras.map(x => row(x.label === "Rominq" ? "plane" : x.label === "Yazışma" ? "bubble" : "heart",
-      x.label, vol(x.mb), x.label === "Yazışma" ? "green" : "pink", x.detail)),
-    row("cal", "İstifadə müddəti", p.days === 1 ? "1 gün" : p.days + " g."));
+    row("call", "Ölkədaxili zənglər", group(p.minutes) + " dəq.", "violet", "", p.id),
+    row("sms", "Ölkədaxili SMS", group(p.sms) + " SMS", "teal", "", p.id),
+    p.extras.map(extra),
+    row("cal", "İstifadə müddəti", p.days === 1 ? "1 g." : p.days + " g.", "cal"));
 }
-function banner(text, bad){
-  return h("div.banner" + (bad ? ".bad" : ""), null, icon(bad ? "alert" : "info"), h("span", {text}));
+function banner(text, bad, src){
+  return h(src ? "button.banner" : "div.banner" + (bad ? ".bad" : ""),
+    {class: src ? "banner" + (bad ? " bad" : "") : null, on: src ? {click: () => openSource(src)} : null},
+    bad && icon("alert"), h("span", {text}));
 }
 function srcChip(id){
   // Code plus a short title, so the user sees what a source is about before opening it.
@@ -96,49 +106,81 @@ function srcChip(id){
     on: {click: () => openSource(id)}}, h("b", {text: id}), short ? h("span", {text: short}) : null);
 }
 const srcLine = ids => h("div.srcline", null, ids.map(srcChip));
+const firstSentence = id => (note(id)?.text || "").split(/(?<=\.)\s/)[0];
+const lineNote = () => note("LINE-03") ? "Xətt birtərəfli bağlı olduqda internet paketi və digər ödənişli xidmətləri aktivləşdirmək olmur." : "";
+function helpCard(topic, faq){
+  return h("div.helpcard", null, h("h4", {text: "Əlavə sualın var?"}),
+    h("p", {text: "Dalğa ilə söhbət et və ya tez-tez verilən suallar bölməsinə bax. Hər cavab bilik bazasındakı mənbəyə istinad edir."}),
+    h("div.helpbtns", null,
+      h("button", {on: {click: () => ask(typeof topic === "function" ? topic() : topic)}}, mascot(), "AI Chat Bot"),
+      h("button", {text: "FAQ", on: {click: faq}})));
+}
+function stagger(el){
+  [...el.children].forEach((c, i) => c.style.setProperty("--i", i));
+  el.classList.add("stagger");
+  return el;
+}
 
 /* ---------- Home ---------- */
 function bal(name, ic, q){
-  const [whole, part] = q == null ? ["—", ""] : (q / 100).toFixed(2).split(".");
   return h("div.bal", null, h("small", null, icon(ic), name),
-    h("strong", null, part ? whole + "," + part : whole, part && h("span", {text: "₼"})));
+    h("strong", null, q == null ? "—" : (q / 100).toFixed(2), q != null && h("span", {text: "₼"})));
 }
 function usage(p){
   const left = Math.max(0, Math.round(p.mb * (100 - p.used) / 100));
   const fill = h("i");
   requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = (100 - p.used) + "%"; }));
-  const [n, unit] = vol(left).split(" ");
+  const [n, unit] = vol(left).split(" "), [tn, tu] = vol(p.mb).split(" ");
   return h("div.card.usage", null,
     h("div.usage-top", null, icon("net"), h("span", {text: p.name + " əlavə internet"}), p.renew && h("em", {text: "Avtoyenilənir"})),
+    h("div.nums", null, h("strong", null, n, h("small", {text: unit})), h("span", null, tn, h("small", {text: tu}))),
     h("div.bar" + (p.used >= 90 ? ".hot" : ""), {role: "img", "aria-label": p.used + "% istifadə olunub"}, fill),
-    h("div.nums", null, h("strong", null, n, h("small", {text: unit + " qalıb"})),
-      h("span", {text: p.used + "% işlənib · " + vol(p.mb)})));
+    h("div.usage-foot", null, h("span", {text: "Qalıq"}), h("span", {text: p.used + "% istifadə olunub"})));
+}
+function notices(){
+  const a = S.acc, out = [];
+  if (!a) return out;
+  if (a.line_status !== "active") out.push([true, note("LINE-03")?.text || "Xətt birtərəfli bağlıdır."]);
+  for (const p of a.packs) if (p.used >= 90) out.push([p.used >= 95, `${p.name} paketinizin ${p.used}%-i istifadə olunub.`]);
+  if (!a.roaming_active) out.push([false, "Rominq xidməti deaktivdir."]);
+  return out;
+}
+function openNotices(){
+  const list = notices();
+  sheet(h("h3", {id: "sheetTitle", text: "Bildirişlər"}),
+    h("p.subtle", {text: "Hesab məlumatına görə."}),
+    list.length ? list.map(([bad, t]) => h("div.notice" + (bad ? ".bad" : ""), null, icon(bad ? "alert" : "info"), h("span", {text: t})))
+      : h("div.notice", null, icon("check"), h("span", {text: "Yeni bildiriş yoxdur."})),
+    h("button.btn.ghost", {on: {click: closeSheet}, text: "Bağla"}));
 }
 function renderHome(){
   const a = S.acc, plan = a && planOf(a.tariff_id), blocked = a && a.line_status !== "active";
   const tiles = [["net", "Paket al", () => go("products", "net")], ["chart", "Xərc analizi", openCost],
     ["swap", "Müqayisə", () => ask("3 GB və 6 GB əlavə internet paketlərini müqayisə et.")],
-    ["plane", "Rominq", () => go("roaming")]];
+    ["roam", "Rominq", () => go("roaming")]];
+  const alerts = notices().some(n => n[0]);
   $("home").replaceChildren(
     h("header.hero", null, waves(),
       h("div.top", null,
         h("button.linebtn", {"aria-label": "Sınaq hesabını dəyiş: " + fixtureName(), on: {click: openPicker}},
-          h("small", {text: "Fakturasız xətt · sınaq"}), h("b", null, h("span", {text: fixtureName()}), icon("down"))),
-        h("button.botbtn", {"aria-label": "Dalğa ilə danış", on: {click: () => openChat()}}, mascot())),
+          h("small", {text: "Fakturasız xətt"}), h("b", null, h("span", {text: fixtureName()}), icon("down"))),
+        h("div.topbtns", null,
+          h("button.botbtn", {"aria-label": "Dalğa ilə danış", on: {click: () => openChat()}}, mascot()),
+          h("button.bell" + (alerts ? ".dot" : ""), {"aria-label": "Bildirişlər", on: {click: openNotices}}, icon("bell")))),
       h("div.balances", null, bal("Mobil balans", "sim", a?.mobile_q), bal("Pulqabı", "wallet", a?.wallet_q)),
       a && h("div.chipsrow", null,
         h("span.state" + (blocked ? ".bad" : ""), {text: blocked ? "Birtərəfli bağlı" : "İkitərəfli açıq"}),
         h("span.state" + (a.roaming_active ? "" : ".off"), {text: "Rominq " + (a.roaming_active ? "aktiv" : "deaktiv")}))),
     h("div.body", null,
-      blocked && note("LINE-03") && banner(note("LINE-03").text, true),
-      h("div.promo", null, h("i"), h("i"), h("i"),
+      blocked && note("LINE-03") && banner(note("LINE-03").text, true, "LINE-03"),
+      h("button.promo", {"aria-label": "Dalğa ilə danış", on: {click: () => openChat()}}, h("i"), h("i"), h("i"),
         h("div", null, h("h3", {text: "Salam, mən Dalğa!"}), h("p", {text: "Paket, balans və rominq üzrə AI köməkçiniz"})),
-        h("button.go", {text: "Mənimlə danış", on: {click: () => openChat()}}), mascot()),
+        h("span.go", {text: "Mənimlə söhbət et"}), mascot()),
       label("Cari tarif", "Bütün tariflər", () => go("products", "plans")),
       plan ? h("div.card.plan", null, h("h3", {text: plan.title}),
                h("div.tags", null, h("span.tag", {text: "Cari tarif"}), h("span.tag", {text: "Fakturasız xətt"})),
                planRows(plan),
-               h("button.btn.small", {on: {click: () => go("products", "plans")}}, "Tarifi idarə et"))
+               h("button.btn.small", {on: {click: () => openPlan(plan.id)}}, "Tarifi idarə et"))
            : h("div.card.subtle", {text: a ? a.tariff : "Hesab yüklənir…"}),
       label("Əlavə internet", "Paketlər", () => go("products", "net")),
       h("div", {id: "mypacks"}, !a ? h("div.card.subtle", {text: "Hesab yüklənir…"})
@@ -157,85 +199,143 @@ function packItem(p, own){
     h("span.vol", null, n, h("small", {text: unit})),
     h("span.meta", null, h("b", {text: p.title}),
       h("small", null, own.has(p.id) && h("span.on", {text: "Aktiv ·"}), period(p.days) + " · avtoyenilənir")),
-    h("span.price", {text: short(p.price)}));
+    h("span.price", {text: apps(p.price)}));
 }
-function plansView(){
-  const a = S.acc, fam = S.family, plans = S.cat.plans.filter(p => p.family === fam);
-  const sel = plans.find(p => p.id === S.plan) || plans.find(p => p.id === a?.tariff_id) || plans[0];
-  S.plan = sel.id;
-  const cur = a?.tariff_id;
-  const famBtn = f => h("button" + (f === fam ? ".on" : ""), {"aria-pressed": String(f === fam), text: f,
-    on: {click: () => { S.family = f; S.plan = null; renderProducts(); }}});
-  return [
-    h("div.seg", null, famBtn("DigiMax"), famBtn("Premium+")),
-    h("div.family", {text: sel.title}),
-    h("div.tags", null, h("span.tag", {text: "Fakturasız xətt"}), fam === "Premium+" && h("span.tag.gold", {text: "Premium"}),
-      sel.id === cur && h("span.tag.green", {text: "Cari tarif"})),
-    h("div.card", {id: "plancard"}, planRows(sel), srcLine([sel.id])),
-    h("div.price-line", null, h("span", {text: "Ümumi qiymət"}), h("b", {text: short(sel.price) + " / " + (sel.days === 1 ? "gün" : sel.days + " gün")})),
-    h("p.caps", {text: "SEÇİMİNİ ET"}),
-    h("div.choices" + (plans.length === 2 ? ".two" : ""), null, plans.map(p =>
-      h("button.choice" + (p.id === sel.id ? ".sel" : "") + (p.id === cur ? ".cur" : ""),
-        {"aria-pressed": String(p.id === sel.id), "aria-label": p.title + ", " + short(p.price) + (p.id === cur ? ", cari tarif" : ""),
-         on: {click: () => { S.plan = p.id; renderProducts(); }}},
-        h("b", {text: p.title.replace(fam, "").trim()}), h("span", {text: short(p.price)})))),
-    h("div.cta-inline", null,
-      sel.id === cur ? h("button.btn", {disabled: true, text: "Cari tarif"})
-        : h("button.btn", {on: {click: () => ask(sel.title + " tarifinə keçmək istəyirəm")}}, icon("spark"), "Keçid barədə soruş"),
-      h("p.note", {text: "Tarifi Dalğa dəyişmir. Köməkçi keçid qaydasını və qoşulma kodunu mənbə ilə izah edir."}))
-  ];
+function tariffItem(p){
+  const cur = S.acc?.tariff_id === p.id;
+  return h("button.tariff", {on: {click: () => openPlan(p.id)}},
+    h("span.meta", null, h("b", null, p.title, cur && h("span.tag", {text: "Cari"})),
+      h("small", {text: `${vol(p.mb)} · ${group(p.minutes)} dəq. · ${p.days === 1 ? "1 gün" : p.days + " gün"}`})),
+    h("span.price", {text: apps(p.price)}), icon("next"));
 }
 function renderProducts(){
-  const seg = (k, t) => h("button" + (S.seg === k ? ".on" : ""), {role: "tab", "aria-selected": String(S.seg === k), text: t,
-    on: {click: () => { S.seg = k; renderProducts(); }}});
+  const segBtn = (k, t) => h("button" + (S.seg === k ? ".on" : ""), {role: "tab", "aria-selected": String(S.seg === k), text: t,
+    on: {click: () => { if (S.seg !== k){ S.seg = k; renderProducts(); } }}});
   let body;
   if (!S.cat) body = [h("div.card.subtle", {text: "Kataloq yüklənir…"})];
-  else if (S.seg === "plans") body = plansView();
+  else if (S.seg === "plans") body = ["DigiMax", "Premium+"].map(f => [label(f), S.cat.plans.filter(p => p.family === f).map(tariffItem)]);
   else {
     const own = new Set((S.acc?.packs || []).map(p => p.id));
     body = [label("Dalğa ilə aktivləşir"), S.cat.packs.filter(p => p.buy).map(p => packItem(p, own)),
       h("p.note", {text: "Alış söhbətdə qiymət və balans bölgüsü göstərildikdən sonra, yalnız təsdiqinizlə aparılır."}),
       label("Kodla qoşulan paketlər"), S.cat.packs.filter(p => !p.buy).map(p => packItem(p, own))];
   }
+  const seg = h("div.seg", {role: "tablist"}, segBtn("net", "İnternet paketləri"), segBtn("plans", "Tariflər"));
+  seg.style.setProperty("--s", S.seg === "plans" ? 1 : 0);
   $("products").replaceChildren(
     h("header.pagehead", null, waves(), h("h2.heading", {text: "Məhsullar"}),
-      h("p.subtle", {text: "Əlavə internet paketləri və tariflər"}),
-      h("div.seg", {role: "tablist"}, seg("net", "İnternet paketləri"), seg("plans", "Tariflər"))),
-    h("div.body", null, body));
+      h("p.subtle", {text: "Əlavə internet paketləri və tariflər"}), seg),
+    h("div.body.swap", null, body));
+}
+
+/* ---------- Pushed pages ---------- */
+function pageShell(title, head, body, dock, keep){
+  const page = $("detail"), old = page.querySelector(".pscroll")?.scrollTop || 0;
+  page.setAttribute("aria-label", title);
+  const content = h("div.body", null, body);
+  if (!keep) stagger(content);
+  page.replaceChildren(
+    h("div.pscroll", null,
+      h("header.hero", null, waves(),
+        h("button.round", {"aria-label": "Geri", on: {click: closePage}}, icon("back")),
+        h("h2.title", {text: title}), head),
+      content),
+    ...(dock ? [h("div.dock" + (dock.bare ? ".bare" : ""), null, dock.kids)] : []));
+  if (!keep){
+    S.back = document.activeElement;
+    setOpen(page, true);
+    setTimeout(() => page.querySelector(".round")?.focus({preventScroll: true}), 80);
+  } else page.querySelector(".pscroll").scrollTop = old;
+}
+function fold(titleText, content){
+  const box = h("div.fold", null);
+  const btn = h("button", {"aria-expanded": "false", on: {click: () => {
+    const on = !box.classList.contains("on");
+    box.classList.toggle("on", on);
+    btn.setAttribute("aria-expanded", String(on));
+  }}}, h("span", {text: titleText}), icon("down"));
+  box.append(btn, h("div.in", null, h("div", null, h("div.pad", null, content))));
+  return box;
 }
 function openPack(id, keep){
   const p = S.cat.packs.find(x => x.id === id), a = S.acc, mine = a?.packs || [];
   const blocked = a && a.line_status !== "active", active = mine.find(x => x.id === id);
   const bigger = p.buy && mine.find(x => x.mb > p.mb);
-  const page = $("detail"), top = page.scrollTop;
-  if (!keep) S.back = document.activeElement;
-  S.open = id;
-  page.replaceChildren(
-    h("header.hero", null, waves(),
-      h("button.round", {"aria-label": "Geri", on: {click: closePage}}, icon("back")),
-      h("h2.title", {text: p.label}),
-      h("div.tags", null, h("span.tag", {text: "Avtoyenilənmə"}), !p.buy && h("span.tag.gold", {text: "Kodla qoşulur"}),
-        active && h("span.tag.green", {text: "Aktiv"}))),
-    h("div.body", null,
-      blocked && note("LINE-03") && banner(note("LINE-03").text, true),
-      !blocked && bigger && banner(bigger.used >= 95
+  S.open = {kind: "pack", id};
+  const cta = p.buy
+    ? h("button.btn", {on: {click: () => ask(p.label + " əlavə internet paketini almaq istəyirəm")}}, "Abunə ol " + appm(p.price))
+    : h("button.btn", {on: {click: () => ask(p.label + " paketini necə ala bilərəm?")}}, "Necə qoşulum?");
+  pageShell(p.label,
+    h("div.tags", null, h("span.tag", {text: "Avtoyenilənmə"}), !p.buy && h("span.tag.gold", {text: "Kodla qoşulur"}),
+      active && h("span.tag.green", {text: "Aktiv"})),
+    [h("div.rows", null, row("net", "İnternet", vol(p.mb)),
+        row("cal", "İstifadə müddəti", p.days === 1 ? "24 saat" : p.days + " g.", "cal"),
+        row("renew", "Yenilənir", "Avtomatik olaraq", "violet")),
+     h("div.gap"),
+     blocked ? banner(note("LINE-03")?.text || lineNote(), true, "LINE-03")
+     : bigger ? banner(bigger.used >= 95
         ? `${bigger.name} paketinizin ${bigger.used}%-i işlənib. Daha kiçik paket üçün 95% şərti ödənir.`
-        : `${bigger.name} paketinizin ${bigger.used}%-i işlənib. Daha kiçik paket üçün ən azı 95% lazımdır.`, bigger.used < 95),
-      h("div.card", null, h("div.rows", null, row("net", "İnternet", p.label),
-        row("cal", "İstifadə müddəti", p.days === 1 ? "24 saat" : p.days + " g."),
-        row("renew", "Yenilənir", "Avtomatik olaraq", "violet"))),
-      h("div.card.helpcard", null, h("h4", {text: p.title}), h("p.kbtext", {text: p.text}), srcLine([p.id])),
-      h("div.card.helpcard", null, h("h4", {text: "Əlavə sualın var?"}),
-        h("p.subtle", {text: "Dalğa paketin şərtlərini, balans bölgüsünü və yenilənməni izah edir."}),
-        h("button.btn.ghost", {on: {click: () => ask(p.label + " paketi haqqında məlumat ver")}}, icon("spark"), "Dalğa ilə danış"))),
-    h("div.cta", null,
-      p.buy ? h("button.btn", {on: {click: () => ask(p.label + " əlavə internet paketini almaq istəyirəm")}}, "Dalğa ilə al · " + azn(p.price))
-            : h("button.btn", {on: {click: () => ask(p.label + " paketini necə ala bilərəm?")}}, "Necə qoşulum?"),
-      h("p.note", {text: p.buy ? "Ödəniş söhbətdə yalnız təsdiqinizdən sonra aparılır."
-                               : "Bu paketi Dalğa aktivləşdirmir. Qoşulma kodu mənbədə göstərilib."})));
-  setOpen(page, true);
-  page.scrollTop = keep ? top : 0;
-  if (!keep) setTimeout(() => page.querySelector(".round")?.focus({preventScroll: true}), 60);
+        : `${bigger.name} paketinizin ${bigger.used}%-i işlənib. Daha kiçik paket üçün ən azı 95% lazımdır.`, bigger.used < 95, "NET-24")
+     : banner(lineNote(), false, "LINE-03"),
+     helpCard(p.label + " paketi haqqında məlumat ver", () => openSource(p.id))],
+    {bare: true, kids: [cta]}, keep);
+}
+function openPlan(id, keep){
+  const sel = planOf(id);
+  if (!sel) return;
+  const fam = sel.family, prem = fam === "Premium+", plans = S.cat.plans.filter(p => p.family === fam);
+  const cur = S.acc?.tariff_id, top = plans.reduce((m, p) => p.mb > m.mb ? p : m, plans[0]);
+  S.open = {kind: "plan", id};
+  S.plan = id;
+  const tags = h("div.tags"), rows = h("div"), price = h("div"), ptr = h("i.ptr", {"aria-hidden": "true"});
+  const ctaText = h("span.ctaText"), cta = h("button.btn", {on: {click: () => {
+    const p = planOf(S.plan); if (p && p.id !== S.acc?.tariff_id) ask(p.title + " tarifinə keçmək istəyirəm"); }}}, ctaText);
+  const choices = h("div.choices" + (plans.length === 2 ? ".two" : ""), {role: "radiogroup", "aria-label": fam + " tarifləri"},
+    plans.map(p => h("button.choice" + (p.id === cur ? ".cur" : ""), {role: "radio", "data-id": p.id,
+        "aria-label": p.title + ", " + apps(p.price) + (p.id === cur ? ", cari tarif" : ""), on: {click: () => fill(p.id, true)}},
+      p.id === cur && h("span.chk", null, icon("check")),
+      prem && p.id === top.id && p.id !== cur && h("span.bolt", null, icon("bolt")),
+      h("b", {text: p.title.replace(/ (GB|MB)$/, "$1")}), h("span", {text: apps(p.price)}))), ptr);
+  function fill(pid, animate){
+    const p = planOf(pid);
+    S.plan = pid;
+    S.open.id = pid;
+    tags.replaceChildren(...[h("span.tag", {text: "Fakturasız xətt"}), prem && h("span.tag.gold", {text: "Premium"}),
+      pid === cur && h("span.tag.green", {text: "Cari tarif"})].filter(Boolean));
+    rows.replaceChildren(planRows(p));
+    price.replaceChildren(h("div.pl", null, h("span", {text: p.title}), h("b", {text: appm(p.price)})),
+      h("p", {text: `${p.days === 1 ? "1 gün" : p.days + " gün"} üçün. ` + (note(prem ? "PP-03" : "DM-07")?.text || "")}),
+      srcLine([p.id, prem ? "PP-03" : "DM-07"]));
+    if (animate){ for (const el of [rows, price]){ el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); } }
+    for (const b of choices.querySelectorAll(".choice")){
+      const on = b.dataset.id === pid;
+      b.classList.toggle("sel", on);
+      b.setAttribute("aria-checked", String(on));
+    }
+    ptr.classList.toggle("g", pid === cur);
+    requestAnimationFrame(() => {
+      const b = choices.querySelector(".choice.sel");
+      if (!b) return;
+      ptr.style.left = b.offsetLeft + b.offsetWidth / 2 + "px";
+      const want = b.offsetLeft - (choices.clientWidth - b.offsetWidth) / 2;
+      choices.scrollTo({left: Math.max(0, want), behavior: animate ? "smooth" : "instant"});
+    });
+    const set = () => {
+      cta.disabled = pid === cur;
+      ctaText.textContent = pid === cur ? "Cari tarif" : "Abunə ol " + appm(p.price);
+      ctaText.style.opacity = 1;
+    };
+    if (animate){ ctaText.style.opacity = 0; setTimeout(set, 140); } else set();
+  }
+  pageShell(fam,
+    [prem && h("p.lead", {text: "Üstünlüyü seç!"}), tags,
+     prem && h("button.prem", {on: {click: () => openSource("PP-03")}}, "Premium üstünlüklərə nəzər yetir", icon("next"))],
+    [rows, fold("Ümumi qiymət", price),
+     h("div.gap"),
+     note("LINE-02") && banner(firstSentence("LINE-02"), false, "LINE-02"),
+     helpCard(() => planOf(S.plan).title + " tarifi haqqında məlumat ver", () => openSource(S.plan))],
+    {kids: [h("p.caps", {text: "SEÇİMİNİ ET"}), choices, cta]}, keep);
+  fill(id, false);
 }
 function closePage(){
   if (!S.open) return;
@@ -245,55 +345,92 @@ function closePage(){
 }
 
 /* ---------- Roaming and More ---------- */
+function openGuide(){
+  sheet(h("h3", {id: "sheetTitle", text: "Rominq necə işləyir?"}),
+    h("p.subtle", {text: "Bilik bazasındakı bələdçi. Bölməyə toxunun, mətni açılır."}),
+    ["ROAM-01", "ROAM-02", "ROAM-03", "ROAM-04", "ROAM-05"].map((k, i) => { const n = note(k); return n && h("details.acc", null,
+      h("summary", null, h("span.n", {text: String(i + 1)}), h("span", {text: n.title}), icon("down")),
+      h("p", {text: n.text}), srcChip(k)); }),
+    h("button.btn.ghost", {on: {click: closeSheet}, text: "Bağla"}));
+}
 function renderRoaming(){
   const a = S.acc, asks = [["net", "Xaricdə şəbəkəyə qoşula bilmirəm", "Xaricdə şəbəkəyə qoşula bilmirəm. Nə edim?"],
     ["sms", "Xaricdə SMS gəlmir", "Xaricdə SMS gəlmir"], ["wallet", "Rominqdə balansı yoxlamaq", "Rominqdə balansı necə yoxlayım?"]];
-  const guide = (k, i) => { const n = note(k); return h("details.acc", null,
-    h("summary", null, h("span.n", {text: String(i + 1)}), h("span", {text: n.title}), icon("down")),
-    h("p", {text: n.text}), srcChip(k)); };
+  const on = !!a?.roaming_active;
+  const q = h("input", {type: "search", placeholder: "Ölkələrdə tariflər", "aria-label": "Ölkə adı", maxlength: "40", enterkeyhint: "search"});
   $("roaming").replaceChildren(
     h("header.pagehead", null, waves(), h("h2.heading", {text: "Rominq"}), h("p.subtle", {text: "Səfərdən əvvəl və xaricdə"}),
-      h("div.roam", null, h("span.ic", null, icon("plane")),
-        h("div", null, h("b", {text: "Rominq xidməti"}), h("small", {text: "Hesab məlumatına görə"})),
-        a && h("span.state" + (a.roaming_active ? "" : ".off"), {text: a.roaming_active ? "Aktiv" : "Deaktiv"}))),
+      h("button.roamrow", {role: "switch", "aria-checked": String(on),
+          "aria-label": "Rominq " + (on ? "aktivdir" : "deaktivdir") + ". Necə dəyişdiriləcəyini Dalğa izah edir.",
+          on: {click: () => ask(on ? "Rominqi necə deaktiv edə bilərəm?" : "Rominqi necə aktivləşdirə bilərəm?")}},
+        h("span.ic", null, icon("roam")), h("b", {text: "Rominq"}), h("span.switch" + (on ? ".on" : "")))),
     h("div.body", null, !S.cat ? h("div.card.subtle", {text: "Yüklənir…"}) : [
-      a && !a.roaming_active && banner("Hesabda rominq deaktivdir. " + note("ROAM-01").text.split(". ")[0] + ".", false),
-      label("Bələdçi"), ["ROAM-01", "ROAM-02", "ROAM-03", "ROAM-04", "ROAM-05"].map(guide),
+      a && !on && banner("Hesabda rominq deaktivdir. " + firstSentence("ROAM-01"), false, "ROAM-01"),
+      label("Ölkəyə görə qiymət axtarışı"),
+      h("form.search", {role: "search", on: {submit: e => { e.preventDefault(); const v = q.value.trim();
+        if (v) ask(v + " üçün rominq qiymətləri nə qədərdir?"); }}}, icon("search"), q),
+      h("button.howit", {on: {click: openGuide}},
+        h("div", null, h("h3", {text: "Bu necə işləyir?"}), h("p", {text: "Səfərdən əvvəl və xaricdə nə etməli olduğunuzu öyrənin"})),
+        h("span.oxu", {text: "Oxu"})),
+      h("div.gap"),
+      banner(lineNote(), false, "LINE-03"),
       label("Ölkələr üzrə qiymətlər"), h("div.card", null, h("p.kbtext", {text: note("ROAM-06").text}), srcLine(["ROAM-06"])),
       label("Problem var?"),
-      h("div.asks", null, asks.map(([ic, t, m]) => h("button.ask", {on: {click: () => ask(m)}}, icon(ic), t, icon("next"))))]));
+      h("div.asks", null, asks.map(([ic, t, m]) => h("button.ask", {on: {click: () => ask(m)}}, icon(ic), t, icon("next")))),
+      helpCard("Rominq haqqında məlumat ver", openGuide)]));
+}
+function openSupport(){
+  sheet(h("h3", {id: "sheetTitle", text: "Yardım və Dəstək"}),
+    ["SUP-01", "SUP-02", "SUP-04"].map(k => note(k) && h("div.sourcebox", null, h("small", {text: note(k).title.toUpperCase() + " · " + k}), note(k).text)),
+    h("button.btn", {on: {click: () => { closeSheet(); openChat(); }}, class: "btn mt"}, icon("spark"), "Dalğa ilə danış"));
+}
+function openSafety(){
+  sheet(h("h3", {id: "sheetTitle", text: "Təhlükəsizlik"}),
+    h("div.sourcebox", null, h("small", {text: "SINAQ REJİMİ"}),
+      "Bu sınaq rejimidir, real ödəniş aparılmır. Dalğa kart nömrəsi, şəxsiyyət vəsiqəsi, şifrə və ya təsdiq kodu istəmir. Hər alış qiymət və balans bölgüsü göstərildikdən sonra yalnız sizin təsdiqinizlə aparılır."),
+    h("button.btn.ghost", {on: {click: closeSheet}, text: "Bağla"}));
 }
 function renderMore(){
-  const item = (ic, t, sub, f) => h("button.item", {on: {click: f}}, icon(ic), h("span", null, t, sub && h("small", {text: sub})), icon("next"));
+  const item = (ic, t, sub, f, cls = "") => h("button.item" + cls, {on: {click: f}}, icon(ic), h("span", null, t, sub && h("small", {text: sub})), icon("next"));
   $("more").replaceChildren(
-    h("header.pagehead", null, waves(), h("h2.heading", {text: "Daha çox"}),
+    h("header.pagehead", null, waves(),
       h("button.profile", {on: {click: openPicker}}, h("span.avatar", null, icon("user")),
         h("span", null, h("b", {text: "Sınaq abunəçisi"}), h("small", {text: fixtureName()})), icon("next"))),
-    h("div.body", null,
-      label("Hesab"),
+    h("div.body.more", null,
+      h("button.promo", {"aria-label": "Dalğa ilə danış", on: {click: () => openChat()}}, h("i"), h("i"), h("i"),
+        h("div", null, h("h3", {text: "Salam, mən Dalğa!"}), h("p", {text: "Azərbaycan dilində AI köməkçi"})),
+        h("span.go", {text: "Mənimlə söhbət et"}), mascot()),
+      label("Xidmətlər"),
+      h("div.list", null,
+        item("chart", "Xərc analizi", "Balansdan tutulan məbləği araşdır", openCost),
+        item("book", "Bilik bazası", S.cat ? S.cat.sections + " bölmə · versiya " + S.cat.version : "", openKb)),
+      label("Ayarlar"),
       h("div.list", null,
         item("sim", "Sınaq hesabını dəyiş", FIXTURES.length + " hazır ssenari", openPicker),
-        item("chart", "Xərc analizi", "Balansdan tutulan məbləği araşdır", openCost),
         item("refresh", "Yeni söhbət", "Söhbət və açıq təklif sıfırlanır", () => restart())),
-      label("Dəstək"),
+      label("Əlaqə"),
       h("div.list", null,
-        item("spark", "Dalğa ilə danış", "Azərbaycan dilində köməkçi", () => openChat()),
-        item("book", "Bilik bazası", S.cat ? S.cat.sections + " bölmə · versiya " + S.cat.version : "", openKb)),
-      label("Təhlükəsizlik"),
-      h("div.card", null, h("p.kbtext", {text: "Bu sınaq rejimidir, real ödəniş aparılmır. Dalğa kart nömrəsi, şəxsiyyət vəsiqəsi, şifrə və ya təsdiq kodu istəmir. Hər alış qiymət və balans bölgüsü göstərildikdən sonra yalnız sizin təsdiqinizlə aparılır."})),
-      h("p.version", {text: "Dalğa 1.0 · HackProp 2026"})));
+        item("headset", "Yardım və Dəstək", "", openSupport),
+        item("flag", "Problemi bildir", "", () => ask("İnternetim işləmir, nə edim?"))),
+      label("Ümumi"),
+      h("div.list", null, item("guard", "Təhlükəsizlik", "", openSafety)),
+      h("div.sep"),
+      h("div.list", null, item("exit", "Sessiyanı sıfırla", "", () => restart(), ".red")),
+      h("p.version", {text: "Versiya 1.0.0 (HackProp 2026)"})));
 }
 function renderAll(){
   renderHome(); renderProducts(); renderRoaming(); renderMore(); renderChips();
-  if (S.open) openPack(S.open, true);
+  if (S.open && S.cat){ if (S.open.kind === "plan") openPlan(S.open.id, true); else openPack(S.open.id, true); }
 }
 
 /* ---------- Navigation, overlays, sheets ---------- */
+const TABS = ["home", "products", "roaming", "more"];
 function go(tab, seg){
-  if (seg){ S.seg = seg; renderProducts(); }
+  if (seg && seg !== S.seg){ S.seg = seg; renderProducts(); }
   closePage();
   S.tab = tab;
   for (const s of document.querySelectorAll(".screen")) s.classList.toggle("on", s.id === tab);
+  document.querySelector(".tabs").style.setProperty("--t", TABS.indexOf(tab));
   for (const b of document.querySelectorAll(".tabs button")){
     b.classList.toggle("on", b.dataset.go === tab);
     if (b.dataset.go === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -305,6 +442,9 @@ const isOpen = id => $(id).classList.contains("open");
 function setOpen(el, open){
   el.classList.toggle("open", open);
   const modal = isOpen("modal"), chat = isOpen("chat"), page = isOpen("detail");
+  const phone = $("phone");
+  phone.classList.toggle("pushed", page);
+  phone.classList.toggle("presenting", chat);
   document.querySelector(".screens").inert = modal || chat || page;
   document.querySelector(".tabbar").inert = modal || chat || page;
   $("detail").inert = !page || modal || chat;
@@ -315,8 +455,9 @@ function setOpen(el, open){
 let sheetBack = null;
 function sheet(...kids){
   sheetBack = document.activeElement;
-  $("sheet").replaceChildren(...kids.flat(Infinity));
+  $("sheet").replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
   $("sheet").parentElement.scrollTop = 0;
+  $("modal").style.setProperty("--sy", "0px");
   setOpen($("modal"), true);
   setTimeout(() => $("sheet").querySelector("button,input")?.focus({preventScroll: true}), 80);
 }
@@ -369,7 +510,7 @@ function toast(text){
   toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
 }
 function celebrate(){
-  const box = h("div.confetti", {"aria-hidden": "true"}), colors = ["#8a6cff", "#ff8ad8", "#4f6bff", "#3ccf8e", "#ffd36b", "#b8f2ea"];
+  const box = h("div.confetti", {"aria-hidden": "true"}), colors = ["#9870d9", "#e7a3ff", "#4469d5", "#4ab609", "#ffd36b", "#bff2ec"];
   for (let i = 0; i < 48; i++){
     const p = h("i"), angle = Math.random() * Math.PI * 2, dist = 110 + Math.random() * 230;
     p.style.setProperty("--x", Math.cos(angle) * dist + "px");
@@ -382,6 +523,59 @@ function celebrate(){
   $("phone").append(box);
   setTimeout(() => box.remove(), 1800);
   navigator.vibrate?.(40);
+}
+
+/* ---------- iOS gestures: edge swipe back, drag sheets down ---------- */
+function drag(el, {start, move, end}){
+  let s = null;
+  el.addEventListener("pointerdown", e => {
+    if (e.button > 0 || !start(e)) return;
+    s = {x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, moved: false};
+  });
+  el.addEventListener("pointermove", e => {
+    if (!s || e.pointerId !== s.id) return;
+    if (!s.moved){
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6) return;
+      s.moved = true;
+      el.setPointerCapture(s.id);
+    }
+    move(e.clientX - s.x, e.clientY - s.y);
+  });
+  const fin = e => {
+    if (!s || e.pointerId !== s.id) return;
+    const d = s; s = null;
+    if (d.moved) end(e.clientX - d.x, e.clientY - d.y, e.timeStamp - d.t);
+  };
+  el.addEventListener("pointerup", fin);
+  el.addEventListener("pointercancel", fin);
+}
+function gestures(){
+  const phone = $("phone"), page = $("detail"), chat = $("chat"), sh = document.querySelector(".sheet");
+  drag(page, {
+    start: e => isOpen("detail") && e.clientX - page.getBoundingClientRect().left < 32,
+    move: dx => { phone.classList.add("drag"); phone.style.setProperty("--p", Math.max(0, Math.min(1, dx / page.offsetWidth))); },
+    end: (dx, dy, dt) => {
+      phone.classList.remove("drag");
+      const go = dx > page.offsetWidth * .35 || dx / Math.max(dt, 1) > .55;
+      phone.style.setProperty("--p", 0);
+      if (go) closePage();
+    }});
+  drag(document.querySelector(".chathead"), {
+    start: e => isOpen("chat") && !e.target.closest("button"),
+    move: (dx, dy) => { chat.classList.add("drag"); chat.style.setProperty("--cy", Math.max(0, dy) + "px"); },
+    end: (dx, dy, dt) => {
+      chat.classList.remove("drag");
+      chat.style.setProperty("--cy", "0px");
+      if (dy > 140 || dy / Math.max(dt, 1) > .6) closeChat();
+    }});
+  drag(sh, {
+    start: e => isOpen("modal") && sh.scrollTop <= 0 && e.clientY - sh.getBoundingClientRect().top < 60,
+    move: (dx, dy) => { sh.classList.add("drag"); $("modal").style.setProperty("--sy", Math.max(0, dy) + "px"); },
+    end: (dx, dy, dt) => {
+      sh.classList.remove("drag");
+      $("modal").style.setProperty("--sy", "0px");
+      if (dy > 110 || dy / Math.max(dt, 1) > .6) closeSheet();
+    }});
 }
 
 /* ---------- Chat ---------- */
@@ -541,7 +735,7 @@ async function send(text){
 
 /* ---------- Wiring ---------- */
 function syncBar(){
-  const el = isOpen("chat") ? null : isOpen("detail") ? $("detail") : $(S.tab);
+  const el = isOpen("chat") ? null : isOpen("detail") ? $("detail").querySelector(".pscroll") : $(S.tab);
   document.querySelector(".statusbar").classList.toggle("solid", !!el && el.scrollTop > 36);
 }
 function clock(){
@@ -567,6 +761,7 @@ async function boot(){
     if (isOpen("modal")) closeSheet(); else if (isOpen("chat")) closeChat(); else closePage();
   });
   document.addEventListener("scroll", syncBar, true);
+  gestures();
   clock();
   setInterval(clock, 15000);
   setOpen($("chat"), false);
