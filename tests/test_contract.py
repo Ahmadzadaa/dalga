@@ -568,14 +568,33 @@ class Contract(unittest.TestCase):
         _, t = get(self.url + "/ui/trace/" + urllib.parse.quote(self.turn["request_id"]))
         self.assertTrue(t["diag_checks"])
         log = (Path(self.tmp.name) / "trace.jsonl").read_text(encoding="utf-8")
-        for secret in (token, sid, "4321", "pin", "3 GB al", "işləmir"):
+        for secret in (token, sid, "pin", "3 GB al", "işləmir"):
             self.assertNotIn(secret, log)
+        self.assertIsNone(re.search(r"(?<![0-9a-f])4321(?![0-9a-f])", log))   # hex hashes may hold the digits
         self.assertEqual(len(json.loads(log.splitlines()[-1])["session_id_hash"]), 64)
         with self.assertRaises(urllib.error.HTTPError):
             get(self.url + "/ui/trace/nope")
         with patch("dalga.http.HOSTED", True), self.assertRaises(urllib.error.HTTPError) as e:
             get(self.url + "/ui/trace/" + urllib.parse.quote(rid))
         self.assertEqual(e.exception.code, 403)
+
+    def test_smalltalk_payment_and_buy_followup(self):
+        self.start("split")
+        self.assertTrue(self.ask("salam abi netersen").startswith("Salam!"))
+        self.assertEqual(self.ask("sağ ol"), "Dəyməz! Başqa sualınız olsa, yazın.")
+        self.assertIn("NET-02", (self.ask("salam, 6 GB neçəyədir?"), self.result["source_ids"])[1])
+        self.ask("ödəniş edə bilərəm bunla")
+        self.assertEqual(self.result["source_ids"], ["HP-05"])
+        self.start("split")
+        self.assertIn("Neçə GB", self.ask("paket ala bilmirem indi men?"))
+        self.assertIn("təsdiqləyirsiniz", self.ask("2 gb lazimdir 1 heftelik"))
+        self.buys(0)
+        self.ask("Bəli")
+        self.buys(1)
+        self.start("standard")
+        self.ask("Neçə GB lazımdır mənə?")
+        self.assertNotIn("təsdiq", self.ask("3 GB"))   # no purchase words: information only
+        self.buys(0)
 
     def test_one_money_format(self):
         import re

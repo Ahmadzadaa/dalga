@@ -124,6 +124,7 @@ T = {
         clarify_data="Сколько ГБ и на сколько дней нужно?",
         renew_stop="Чтобы сохранить остаток, отключите только автопродление: *100*00#. "
                    "При немедленной отмене остаток трафика удаляется. Здесь я ничего не отключал.",
+        hello="Здравствуйте!", thanks="Пожалуйста! Если будут вопросы, пишите.",
         scope="Я помогаю с мобильным интернетом, тарифами, балансом, состоянием линии и роумингом. Что вас интересует?",
         D1="Линия заблокирована на исходящие: звонки, SMS и интернет не работают, входящие принимаются. Пополните баланс минимум на 1 AZN.",
         D2="Роуминг не активен. Включите его в приложении Azercell и выберите сеть вручную.",
@@ -151,6 +152,7 @@ T = {
         clarify_data="How many GB and for how many days do you need?",
         renew_stop="To keep the remaining data, stop only the auto-renewal: *100*00#. "
                    "Cancelling right away deletes the remaining data. I did not change anything.",
+        hello="Hello!", thanks="You are welcome! Write if you have more questions.",
         scope="I can help with mobile data packs, tariffs, balance, line status and roaming. What would you like to know?",
         D1="Your line is blocked for outgoing use: calls, SMS and data do not work, incoming calls still arrive. Top up at least 1.00 AZN.",
         D2="Roaming is off. Turn it on in the Azercell app and select the network manually.",
@@ -192,6 +194,10 @@ def render(ans, lang, a):
         lines = [L["shortfall"], bal]
     elif ev == "clarify" and ans.reply.startswith("Neçə GB"):
         lines = [L["clarify_data"]]
+    elif ev == "greet":
+        lines = [L["hello"] + " " + L["scope"]]
+    elif ev == "thanks":
+        lines = [L["thanks"]]
     elif ans.reply.startswith("Mən mobil internet paketləri"):
         lines = [L["scope"]]
     elif any(s in ("NET-07", "NET-10", "NET-11", "NET-29") for s in src):

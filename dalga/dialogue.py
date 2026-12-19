@@ -4,7 +4,7 @@ from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, a
                      money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
-from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose
+from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer
 from .language import MODEL, normalize
 from . import foreign, tone
 
@@ -211,6 +211,9 @@ def recommend(t, a, st, rid, old):
             size=exact[0].mb
     if not size and not period and cap is None and not has("en ucuz|paketler|secimler|variantlar"):
         st["awaiting"]=True
+        # "Paket ala bilərəm?" / "ala bilmirəm?": the size answer that follows is a purchase request.
+        st["buy"] = want or (BUY.search(t) is not None and
+                             not has(r"nece (?:al|qos|aktiv)|alma |aktiv etme\b|almaq istemir|sadece sorus|niye"))
         return Answer("Neçə GB internet və neçə gün üçün lazımdır? Büdcənizi də yazsanız, uyğun paketi seçə bilərəm.",
                       [], "clarify")
     items = [p for p in CATALOG.values()
@@ -459,8 +462,9 @@ def _decide(raw, rid, a, st, api, persist):
                           ["HP-06"],"cancelled")
     if st.pop("clarify_cancel",False) and (duration(t) or volumes(t)):
         t += " paketi dayandir"
-    if re.fullmatch("salam|salamlar|sabahiniz xeyir|axsaminiz xeyir|sag ol|tesekkurler|cox sag ol",t) and len(t.split())<=2 and "gb" not in t:
-        return Answer("Salam! İnternet paketi seçimində, balans və rominq suallarında kömək edə bilərəm.")
+    small = smalltalk(t)   # only when the whole message is a greeting or thanks
+    if small:
+        return small
     if t in ("yox","xeyr","alma","legv et","imtina","dayan"):
         return Answer("Alış etmirəm. Hazırda açıq təklif yoxdur.",[],"cancelled")
     intent = MODEL.predict(t)
@@ -490,4 +494,5 @@ def _decide(raw, rid, a, st, api, persist):
         st.get("topic")=="data" and (duration(t) or amount(t)!=None or BUY.search(t) or INFO.search(t) or
                                       REF.search(t) or wallet is not None or re.search("birinci|ikinci|sonuncu|ucuzunu|yenilen|budce",t))):
         return recommend(t,a,st,rid,old)
-    return retrieved(t)
+    found = retrieved(t)
+    return (payment_answer(t) or found) if not found.sources else found

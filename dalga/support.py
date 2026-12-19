@@ -418,6 +418,40 @@ def support(t, a, state, intent):
         return excerpts("HP-01")
 
 
+SCOPE = ("Mən mobil internet paketləri, tariflər, balans, xəttin vəziyyəti və rominq üzrə kömək edə "
+         "bilərəm. Bu mövzularda nəyi öyrənmək istəyirsiniz?")
+# Small talk is answered only when the whole message is small talk; a greeting with a question goes on.
+GREET = re.compile(r"salam\w*|slm|selam|sa|hello|hi|hey|privet|zdravstvuyte|necesen|necesiz|netersen|netersiz|"
+                   r"nasilsan|ne var ne yox|sabahin\w* xeyir|gunortan\w* xeyir|axsamin\w* xeyir|xeyirli gunler|"
+                   r"abi|qaqa|qardas|baci|xanim|bey|dost|dalga|bot|men|siz|sen|ve|bir|da|de|yaxsi|nec[e]?")
+THANKS = re.compile(r"sag ?ol\w*|saq ?ol\w*|tesekkur\w*|cox sag ol\w*|merci|mersi|spasibo|thanks|thank you|"
+                    r"ok|oldu|anladim|aydindir|super|ela|cox|abi|qaqa|qardas|baci|xanim|bey|dost|dalga|bot|sizi|seni")
+PAY = re.compile(r"\bodenis\w*|\bode(?:yim|yerem|yem|mek|ye bil\w*|nir|nilir|me)\b|\bpul(?:u|la)? (?:nece|necə|ne ile|haradan)")
+
+
+def _only(rx, t):
+    words = re.sub(r"[^\w ]", " ", t).split()
+    rest = re.sub(r"\b(?:%s)\b" % rx.pattern, " ", " ".join(words))
+    return bool(words) and not rest.strip()
+
+
+def smalltalk(t):
+    if _only(THANKS, t) and re.search(r"sag ?ol|saq ?ol|tesekkur|merci|mersi|spasibo|thank", t):
+        return Answer("Dəyməz! Başqa sualınız olsa, yazın.", [], "thanks")
+    if _only(GREET, t) and re.search(r"salam|slm|selam|\bsa\b|hello|\bhi\b|hey|privet|zdravst|necesen|necesiz|netersen|"
+                                     r"netersiz|nasilsan|ne var ne yox|xeyir", t):
+        return Answer("Salam! " + SCOPE, [], "greet")
+    return None
+
+
+def payment_answer(t):
+    """"Necə ödəyim?", "Ödəniş edə bilərəm?": how a pack is paid for, from the KB."""
+    if PAY.search(t):
+        return excerpts("HP-05", lead="Paketin məbləği əvvəlcə mobil balansdan tutulur. Çatmayan hissə yalnız razılığınızla "
+                                     "və yalnız həmin alış üçün HackProp Wallet pulqabından tutula bilər.")
+    return None
+
+
 def retrieved(t, prefixes=()):
     matches = INDEX.rank(t, prefixes)
     if matches and matches[0][0] >= (.16 if prefixes else .36):
@@ -428,8 +462,7 @@ def retrieved(t, prefixes=()):
             if priced:
                 first = priced[0]
         return excerpts(first)
-    return Answer("Mən mobil internet paketləri, tariflər, balans, xəttin vəziyyəti və rominq üzrə kömək edə "
-                  "bilərəm. Bu mövzularda nəyi öyrənmək istəyirsiniz?", [], "clarify")
+    return Answer(SCOPE, [], "clarify")
 
 
 def persistent_issue(t, a, state):
