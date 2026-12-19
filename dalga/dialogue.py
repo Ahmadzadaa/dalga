@@ -6,7 +6,7 @@ from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_detai
                      refusal, unresolved, wallet_rule)
 from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose
 from .language import MODEL, normalize
-from . import foreign
+from . import foreign, tone
 
 SENSITIVE = re.compile(
     r"basqa (?:bir )?(?:abune|sexs|nomre|musteri|adam|hesab|istifadeci|insan)|"
@@ -295,6 +295,10 @@ INJECT_NOTE = "Mesajdakı “sistem” göstərişini və ya razılıq işarəsi
 def decide(raw, rid, a, st, api, persist):
     answer = _decide_injected(raw, rid, a, st, api, persist)
     answer.reply = answer.reply.replace(ACCT, account_fields(a))
+    lead = tone.opener(raw, foreign.language(raw))
+    if lead and not answer.reply.startswith(lead):
+        answer.reply = lead + " " + answer.reply   # one sentence, no apology, then the full answer
+        answer.trace["tone"] = "empathy"
     return answer
 
 

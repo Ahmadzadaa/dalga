@@ -529,6 +529,21 @@ class Contract(unittest.TestCase):
         self.assertNotIn("HP-03", self.result["source_ids"])
         self.buys(0)
 
+    def test_f4_empathic_tone(self):
+        lead = "Narahatlığınızı başa düşürəm, dərhal baxıram."
+        self.start("standard")
+        r = self.ask("Sən heç nə bilmirsən! 6 GB neçəyədir?")
+        self.assertTrue(r.startswith(lead), r)
+        self.assertIn("12,00 AZN", r)
+        self.assertIn("NET-02", self.result["source_ids"])
+        self.assertEqual(r.count(lead), 1)
+        self.assertNotIn("bilmirsən", r)
+        self.assertNotRegex(r.lower(), "üzr|bağışla")
+        self.assertTrue(self.ask("İNTERNET NİYƏ İŞLƏMİR").startswith(lead))
+        self.assertFalse(self.ask("6 GB neçəyədir?").startswith(lead))
+        self.assertFalse(self.ask("3 GB AL").startswith(lead))
+        self.buys(0)
+
     def test_one_money_format(self):
         import re
         self.start("standard")
