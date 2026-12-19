@@ -14,7 +14,7 @@ SERVICE_OBJ = r"\b(?:zeng|sms|mesaj|internet|net|xett|nomre|telefon|data|danis)\
 COST = r"\b(?:pullu|pulsuz|odenisli|neceye|qiymet\w*|nece manat|haqq\w*)\b|pul (?:cix|tutul|ged|silin)\w*"
 COST_ASK = r"\?|\b\w+(?:sam|sem)\b|\b(?:mi|mu)\b|\bpullu|pulsuz"
 MINE = (r"\b(?:tarif|balans|paket|pulqab)\w*?(?:im|imiz|deyem|dayam|deyik)\b|menim (?:tarif|balans|paket)|"
-        r"hansi tarif(?:de|da)")
+        r"hansi tarif(?:de|da)|\btarif\w* menim\b")
 PAID_LATE = (r"\b(?:oded|odemis|yukled|yuklemis|kocurd|odenis et(?:dim|misem))\w*.*"
              r"\b(?:gelme|gorsenm|dusme|eks olunma|artma|yoxdur|catma)\w*")
 # Provider names only (one short proper name per section), so generic titles never match.

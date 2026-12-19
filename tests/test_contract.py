@@ -396,6 +396,24 @@ class Contract(unittest.TestCase):
         self.assertIn("silinir", reply)
         self.buys(0)
 
+    def test_russian_and_english_templates(self):
+        self.start("split")
+        self.assertIn("4,00 AZN", self.ask("Сколько стоит недельный пакет на 2 ГБ?"))
+        self.assertIn("NET-09", self.result["source_ids"])
+        self.assertIn("6,00 AZN", self.ask("Какой у меня баланс?"))
+        self.assertIn("Подтверждаете", self.ask("Купи 3 ГБ на месяц"))
+        self.assertIn("отменено", self.ask("да, но подожди"))
+        self.ask("Да")
+        self.buys(0)
+        self.start("standard")
+        self.assertIn("12.00 AZN", self.ask("How much is the 6 GB data pack?"))
+        self.assertIn("DigiMax", self.ask("Which tariff am I on?"))
+        self.assertIn("confirm", self.ask("I want to buy 3 GB for 28 days"))
+        self.assertIn("is active", self.ask("Yes please"))
+        self.buys(1)
+        self.assertIn("no offer", self.ask("yes"))
+        self.buys(1)
+
     def test_one_money_format(self):
         import re
         self.start("standard")

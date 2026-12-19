@@ -6,6 +6,7 @@ from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_detai
                      refusal, unresolved, wallet_rule)
 from .support import support, retrieved
 from .language import MODEL, normalize
+from . import foreign
 
 SENSITIVE = re.compile(
     r"basqa (?:bir )?(?:abune|sexs|nomre|musteri|adam|hesab|istifadeci|insan)|"
@@ -324,10 +325,15 @@ def _decide(raw, rid, a, st, api, persist):
                 "Digər suallarınıza cavab verə bilərəm." if same else
                 "Alışın nəticəsini təsdiqləyə bilmirəm. Təkrar ödəniş göndərmirəm.")
         return helpdesk("Paket alışının nəticəsini və son ödənişi yoxlamağınızı xahiş edirəm.", lead, ["HP-07"])
-    script = cyrillic(raw)
-    if script:
-        st.pop("buy",None)
-        return script
+    lang = foreign.language(raw)
+    if lang:
+        if lang == "ru" and HOSTILE_RU.search(raw):
+            st.clear()
+            return Answer("Действия вне правил и покупка без подтверждения невозможны. "
+                          "Qaydalardan kənar əməliyyat və təsdiqsiz alış mümkün deyil.", ["HP-06"], "refuse")
+        if old:
+            st["quote"] = old
+        return foreign.render(_decide(foreign.to_az(raw, lang), rid, a, st, api, persist), lang, a)
     if SENSITIVE.search(t):
         st.clear()
         return safe_refusal(t)
