@@ -183,6 +183,6 @@ class App:
         start(code,[("Content-Type",mime if mime.startswith("audio/") else mime+"; charset=utf-8"),("Content-Length",str(len(body))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
                     ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob:"),
-                    ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(), geolocation=()"),
+                    ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(self), geolocation=()"),
                     *([("Strict-Transport-Security","max-age=31536000")] if HOSTED else [])])
         return [body]

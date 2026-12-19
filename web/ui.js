@@ -713,6 +713,7 @@ function whyPanel(id){
 function lock(on){
   S.busy = on;
   $("send").disabled = on;
+  if ($("mic")) $("mic").disabled = on;
   $("chatReset").disabled = on;
   for (const b of document.querySelectorAll("#thread .act:not(.stale), .chip")) b.disabled = on;
 }
@@ -804,8 +805,10 @@ async function send(text){
     quiet();
     online(true);
     setAccount(d.account);
-    $("thread").append(answer(d));
+    const row = answer(d);
+    $("thread").append(row);
     if (d.event === "purchased") celebrate();
+    if (MIC.voiceTurn && TTS.on){ const l = row.querySelector(".listen"); if (l) l.click(); }
   } catch (err) {
     await wait(Math.max(0, 900 - (performance.now() - t0)));
     quiet();
@@ -817,10 +820,58 @@ async function send(text){
       ? "Söhbətin müddəti bitib. Yeni söhbət açın, hesab yenidən oxunacaq."
       : "Cavab alınmadı. Alışı təkrar göndərməyin: əvvəlcə hesabınızda paketin aktivləşib-aktivləşmədiyini yoxlayın."}));
   } finally {
+    MIC.voiceTurn = false;
     lock(false);
     scrollToRow(me);
     if (innerWidth > 520 && isOpen("chat")) $("input").focus({preventScroll: true});
   }
+}
+
+/* ---------- Voice input (Web Speech API, az-AZ). Demo UI only: /chat is unchanged. ---------- */
+// The browser turns speech into text; the text then goes through the same send() path as typing.
+// A short consent-like phrase ("bəli", "təsdiq edirəm") is never auto-sent: it stays in the box so the
+// person can see what was heard and press send themselves. A misheard word can never confirm a purchase.
+const MIC = {rec: null, on: false, voiceTurn: false};
+const CONSENTISH = /^\s*(?:bəli|beli|hə|he|ok|oldu|razıyam|raziyam|təsdiq\w*|tesdiq\w*|aktiv et\w*|al)\b/i;
+function micInit(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const b = $("mic");
+  if (!SR || !b) return;
+  b.hidden = false;
+  b.addEventListener("click", () => {
+    if (MIC.on){ MIC.rec && MIC.rec.stop(); return; }
+    if (S.busy) return;
+    const rec = new SR();
+    rec.lang = "az-AZ"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    let finalText = "";
+    rec.onresult = e => {
+      let txt = "";
+      for (const r of e.results){ txt += r[0].transcript; if (r.isFinal) finalText = txt; }
+      $("input").value = txt.slice(0, 300); grow();
+    };
+    rec.onerror = e => {
+      $("chatStatus").textContent = e.error === "not-allowed" ? "Mikrofona icazə verilmədi" : "Səs tanınmadı, yenidən cəhd edin";
+    };
+    rec.onend = () => {
+      MIC.on = false; b.classList.remove("on"); b.setAttribute("aria-label", "Səsli mesaj");
+      if (!$("chatStatus").textContent.startsWith("Mikrofon") && !$("chatStatus").textContent.startsWith("Səs tanınmadı"))
+        $("chatStatus").textContent = "Onlayn · sınaq rejimi";
+      const text = (finalText || $("input").value).trim();
+      if (!text) return;
+      if (CONSENTISH.test(text) && text.split(/\s+/).length <= 6){
+        $("chatStatus").textContent = "Eşitdiyimi yoxlayın və göndərin";
+        $("input").focus({preventScroll: true});
+        return;
+      }
+      MIC.voiceTurn = true;
+      send(text);
+    };
+    MIC.rec = rec; MIC.on = true;
+    b.classList.add("on"); b.setAttribute("aria-label", "Dinləməni dayandır");
+    $("chatStatus").textContent = "Dinləyirəm…";
+    ttsStop();
+    try { rec.start(); } catch { MIC.on = false; b.classList.remove("on"); }
+  });
 }
 
 /* ---------- Wiring ---------- */
@@ -841,6 +892,7 @@ async function boot(){
   $("chatClose").addEventListener("click", closeChat);
   $("chatReset").addEventListener("click", () => { ttsStop(); restart(); });
   ttsInit();
+  micInit();
   $("modal").addEventListener("click", e => { if (e.target === $("modal")) closeSheet(); });
   $("compose").addEventListener("submit", e => { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("input", grow);

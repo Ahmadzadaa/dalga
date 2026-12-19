@@ -404,6 +404,12 @@ textarea::placeholder{color:#9a96a8}
 #send{width:40px;height:40px;border-radius:50%;background:var(--grad);display:grid;place-items:center;flex:none;transition:transform .2s var(--ios),filter .2s}
 #send:active{transform:scale(.88)}
 #send:disabled{filter:grayscale(1) brightness(.7)}
+#mic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:transparent;border:1.5px solid #826ba866;transition:transform .2s var(--ios),background .2s}
+#mic svg{width:20px;height:20px;fill:none;stroke:currentColor}
+#mic:active{transform:scale(.88)}
+#mic.on{background:#e5484d;border-color:#e5484d;color:#fff;animation:micpulse 1.2s ease-in-out infinite}
+#mic:disabled{opacity:.45}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 #e5484d66}50%{box-shadow:0 0 0 8px #e5484d00}}
 .fine{display:flex;gap:5px;justify-content:center;align-items:center;font-size:11.5px;color:var(--dim);text-align:center;padding:2px 16px calc(10px + env(safe-area-inset-bottom))}
 .fine svg{width:13px;height:13px}
 
