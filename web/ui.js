@@ -775,6 +775,7 @@ async function restart(){
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function send(text){
+  if (MIC.on && MIC.rec){ MIC.bySend = true; MIC.voiceTurn = true; MIC.rec.onresult = null; MIC.rec.stop(); }   // send ends listening; only the box text goes
   text = text.trim().slice(0, 300);   // same limit as the server (DEMO_MAX)
   if (S.busy || !text) return;
   if (!S.handle){ await start(); if (!S.handle) return; }
@@ -830,7 +831,7 @@ async function send(text){
 /* ---------- Voice input (Web Speech API, az-AZ). Demo UI only: /chat is unchanged. ---------- */
 // The browser turns speech into text and puts it in the message box. Nothing is sent until the person
 // presses send, so a misheard word can never become a message, let alone confirm a purchase.
-const MIC = {rec: null, on: false, voiceTurn: false};
+const MIC = {rec: null, on: false, voiceTurn: false, bySend: false};
 function micInit(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const b = $("mic");
@@ -840,11 +841,11 @@ function micInit(){
     if (MIC.on){ MIC.rec && MIC.rec.stop(); return; }
     if (S.busy) return;
     const rec = new SR();
-    rec.lang = "az-AZ"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    rec.lang = "az-AZ"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;  // keeps listening through pauses
     let finalText = "";
     rec.onresult = e => {
       let txt = "";
-      for (const r of e.results){ txt += r[0].transcript; if (r.isFinal) finalText = txt; }
+      for (const r of e.results){ txt += (txt ? " " : "") + r[0].transcript.trim(); if (r.isFinal) finalText = txt; }
       $("input").value = txt.slice(0, 300); grow();
     };
     rec.onerror = e => {
@@ -854,6 +855,7 @@ function micInit(){
       MIC.on = false; b.classList.remove("on"); b.setAttribute("aria-label", "Səsli mesaj");
       if (!$("chatStatus").textContent.startsWith("Mikrofon") && !$("chatStatus").textContent.startsWith("Səs tanınmadı"))
         $("chatStatus").textContent = "Onlayn · sınaq rejimi";
+      if (MIC.bySend){ MIC.bySend = false; $("chatStatus").textContent = S.busy ? "yazır…" : "Onlayn · sınaq rejimi"; return; }
       const text = (finalText || $("input").value).trim();
       if (!text) return;
       // Never sent automatically: the person reads what was heard, edits it if needed and presses send.
@@ -863,7 +865,7 @@ function micInit(){
     };
     MIC.rec = rec; MIC.on = true;
     b.classList.add("on"); b.setAttribute("aria-label", "Dinləməni dayandır");
-    $("chatStatus").textContent = "Dinləyirəm…";
+    $("chatStatus").textContent = "Dinləyirəm… bitirəndə “Göndər” basın";
     ttsStop();
     try { rec.start(); } catch { MIC.on = false; b.classList.remove("on"); }
   });
