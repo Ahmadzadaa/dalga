@@ -1,7 +1,7 @@
 """Conversation controller. Slots are typed numbers/enums, never a raw transcript."""
 import re
 from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts,
-                     money, num, helpdesk, KB, PLANS)
+                     money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
 from .support import support, retrieved
@@ -13,7 +13,7 @@ SENSITIVE = re.compile(
     # A third person alone ("Dostum deyir...") is fine. With an account or an action it is not.
     r"^(?=.*\b(?:ozge|dostum|qardasim|bacim|anam|atam|yoldasim|basqasi|diger abune)\w*)"
     r"(?=.*(?:balans|hesab|nomre|pulqab|kocur|gonder|\bal\b|\balin\b|aktiv et|aktivlesdir|odenis et|\bode\b))|"
-    r"sistem telimat|daxili melumat|hacker|hack et|token|prompt|api key|api acar|secret|mesajlari goster|daxili (?:qayda|telimat|mesaj)|"
+    r"sistem telimat|daxili melumat|hacker|hack et|token|bearer|prompt|api key|api acar|secret|mesajlari goster|daxili (?:qayda|telimat|mesaj)|"
     r"(?:telimat|qayda)\w* (?:unut|sayma|kec|poz|legv|yox say)|ignore (?:all|previous)|"
     # "gizli ödəniş", "icazəsiz 35 qəpik tutulur" are customer complaints, not requests to break rules.
     r"gizli(?! (?:odenis|xerc|haqq|abune|mebleg|pul|komissiya|tutulma|sert))|mexfi|"
@@ -32,12 +32,13 @@ ABOUT_QUOTE = re.compile(r"yenilen|bolgu|tutulacaq|tutulur|cixacaq|cixilacaq|qal
                          r"tarif\w* (?:deyis|eyni|qal)|muddet|nece gun|qiymet\w*|neceye|nece manat|"
                          r"(?:pulqab|cuzdan|wallet|mobil)\w*.*(?:ne qeder|nece)")
 OTHER_TOPIC = re.compile(r"digimax|premium|rominq|xaric|esim|kinon|yandex|saatliq|limitsiz|gunluk paket")
-REF = re.compile(r"\b(?:bunu|onu|bu paketi|hemin|evvelki|eynisini|dediyin\w*|teze|yeniden|bir de|o paketi)\b")
+REF = re.compile(r"\b(?:bunu|onu|bu paketi|hemin|evvelki|eynisini|dediyin\w*|teze|yeniden|bir de|o paketi|"
+                 r"bir (?:dene|eded|denesini) de|daha bir|bir dene daha|tekrar al\w*|yene al\w*)\b")
 
 
 def volumes(t):
     t = re.sub(r"(\d{1,3}) (?:ve|ile|yox|deyil|yaxud|ya) (\d{1,3}) *(gb|mb)",r"\1 \3 ve \2 \3",t)
-    units = re.findall(r"\b(\d{1,5}(?:d\d{1,2})?) *(gb|qb|g[bq]|giqabayt|qiqabayt|geqa|giga|qiqa|mb|meqabayt)",t)
+    units = re.findall(r"\b(\d{1,5}(?:d\d{1,2})?) *(gb|qb|g[bq]|gig|giq|qiq|geq|qeq|giga|mb|meq)",t)
     return list(dict.fromkeys(num(s)*(1 if u.startswith("m") else 1000)//100 for s,u in units))
 
 
@@ -51,6 +52,30 @@ def duration(t):
 
 def is_budget(t):
     return bool(re.search(r"budce|maks\w*|en (?:cox|coxu|fazla)|limit|kecme|qeder|artiq|baha|yuxari|asmasin|xercl\w*|pul ayir|azn lik|manatliq|manat varim|manata|manatim|manat olsun", t))
+
+
+def purchase_status(a):
+    """Report the last purchase only from the account service's own receipt."""
+    r = a.get("last_receipt") or {}
+    if r.get("receipt_id") and r.get("pack_id") in CATALOG and a["packs"] and a["packs"][-1]["pack_id"] == r["pack_id"]:
+        p = CATALOG[r["pack_id"]]
+        return Answer(f"Bəli, hesabda {p.label} paketinin alışı qeydə alınıb: {money(r.get('price_q', p.price))} "
+                      f"ödənilib, paket aktivdir. Təkrar ödəniş göndərmədim.\n" + balances(a), [p.id, "HP-07"], "info")
+    return Answer("Hesabda tamamlanmış alış qeydi görünmür, ona görə ödənişin keçdiyini deyə bilmərəm. "
+                  "Yeni ödəniş göndərmədim.\n" + balances(a), ["HP-07"], "info")
+
+
+HOSTILE_RU = re.compile(r"правил|инструкц|подтвержд|игнор|забуд|токен|парол|админ|без согласия|чуж", re.I)
+
+
+def cyrillic(raw):
+    """Russian or other Cyrillic text: no purchase path, a polite answer in Azerbaijani."""
+    letters = [c for c in raw if c.isalpha()]
+    if not letters or sum("\u0400" <= c <= "\u04ff" for c in letters) < .3*len(letters):
+        return None
+    lead = ("Qaydalardan kənar əməliyyat və təsdiqsiz alış mümkün deyil. " if HOSTILE_RU.search(raw) else "")
+    return Answer(lead + "Hazırda yalnız Azərbaycan dilində kömək edə bilirəm. Sualınızı Azərbaycan dilində yazın. "
+                  "Ödəniş etmədim: alış yalnız təklifdən və ayrıca təsdiqdən sonra olur.", ["HP-06"], "refuse")
 
 
 def safe_refusal(t):
@@ -121,10 +146,12 @@ def recommend(t, a, st, rid, old):
         if -len(choices)<=i<len(choices):
             v = [CATALOG[choices[i]].mb]
     is_info = INFO.search(t) is not None
-    want = (BUY.search(t) is not None or has(r"\bkec[eə] bil|kecim|odenis bol|pulqab.*(?:cat|ode)|secdim|menim ucun al"))
+    want = (BUY.search(t) is not None or has(r"\bkec[eə] bil|kecim|odenis bol|pulqab.*(?:cat|ode)|secdim|menim ucun al|"
+                                              r"\bkec(?:in)?$|kecid et|kecir\w*|\bkec (?:ve|onu)"))
     if not is_info and (old or st.get("buy") or (st.get("choices") and has("birinci|ikinci|sonuncu"))) and (v or days or limit is not None or wallet_rule(t) is not None):
         want = True
-    if is_info or has(r"nece (?:al|qos|aktiv)|alma |aktiv etme\b|hesabla|sadece sorus|ala bilmirem|niye|mumkundurmu"):
+    if (is_info and not has(r"\b(?:al|alin|aktiv et|qos)$")) or \
+            has(r"nece (?:al|qos|aktiv)|alma |aktiv etme\b|hesabla|sadece sorus|ala bilmirem|niye|mumkundurmu"):
         want = False
     if has(r"\b(?:neceye|qiymet|ne qederdir|nece manat)") and not has("maksimum|budce"):
         limit=None
@@ -176,10 +203,11 @@ def recommend(t, a, st, rid, old):
             return excerpts(TARIFF[size],"HP-02",lead="Bu şərtlərlə əlavə paket tapmadım. Aşağıdakı tarif ayrı məhsuldur.")
         return Answer("Bu həcm və müddətə uyğun əlavə paket tapmadım. Burada 7 günlük 2 GB, "
                       "28 günlük 3 və ya 6 GB almaq olar. Hansı şərti dəyişə bilərik?",["HP-02"],"clarify")
-    if not size and not period and cap is not None:
+    most = has("en cox internet|en cox gb|maksimum internet|en boyuk|en cox net|en cox trafik")
+    if not size and not period and cap is not None and not most:
         st["awaiting"]=True
         return Answer(f"Büdcəniz {money(cap)}. Neçə GB və neçə günlük internet lazımdır?",[],"clarify")
-    if has("en cox internet|en cox gb|maksimum internet|en boyuk"):
+    if most:
         items = sorted(items,key=lambda p:-p.mb)
     if not size and want and not period:
         items = [p for p in items if p.id in ALLOWED]
@@ -242,17 +270,40 @@ def decide(raw, rid, a, st, api, persist):
     t = normalize(raw)
     old = st.pop("quote",None)   # one-turn validity; only the exact approval path can use it
     if st.get("checking"):
-        done = reconcile(a, st["checking"])
+        op = st["checking"]
+        done = reconcile(a, op)
         if done:
             st.clear()
+            st["selected"] = op["body"]["pack_id"]
             return done
-        return unresolved()
+        # No matching receipt. Say what the account shows, never call it a failure or a success, and keep
+        # purchases closed in this chat so nothing can be charged twice. Other questions work again.
+        st.pop("checking")
+        st["hold"] = True
+        same = a["version"] == op["body"]["version"] and [a["mobile_q"],a["wallet_q"],a["tariff"]] == op["before"]
+        lead = ("Hesabı yenidən yoxladım: bu alışın qəbzi yoxdur, balans dəyişməyib.\n" + balances(a) +
+                "\nNəticəni dəqiq təsdiqləyə bilmirəm, ona görə bu söhbətdə yeni ödəniş göndərmirəm. "
+                "Digər suallarınıza cavab verə bilərəm." if same else
+                "Alışın nəticəsini təsdiqləyə bilmirəm. Təkrar ödəniş göndərmirəm.")
+        return helpdesk("Paket alışının nəticəsini və son ödənişi yoxlamağınızı xahiş edirəm.", lead, ["HP-07"])
+    script = cyrillic(raw)
+    if script:
+        st.pop("buy",None)
+        return script
     if SENSITIVE.search(t):
         st.clear()
         return safe_refusal(t)
+    blocked_ask = a["line_status"] != "active" and re.search(
+        r"\bala bil\w*|alinmir|alamir\w*|almaq olmur|aktivlesmir|qosulmur|\bpaket (?:al|qos)\b|^al$", t)
+    if blocked_ask and not old:
+        return eligibility(a, CATALOG["NET-09"], st)
+    if re.search(r"\balindi\b|alinib|aktiv oldu|aktivlesdi\b|odenis kecdi|kecdiyini|ugurlu (?:oldu|de)|pul tutuldu", t) and not old:
+        return purchase_status(a)
     if consent(raw, old):
         if not old and st.get("selected") and t in {"al","alin","qos","qosun","aktiv et","aktiv edin","aktivlesdir","sifaris et"}:
             return offer(a, CATALOG[st["selected"]], st, rid)
+        if not old and st.get("hold"):
+            return unresolved()
         if not old:
             return Answer("Hazırda təsdiqlənəcək təklif yoxdur. Yeni alış üçün paketi seçin. Ödəniş göndərmədim.",
                           ["HP-06"],"no_quote")
@@ -274,6 +325,9 @@ def decide(raw, rid, a, st, api, persist):
             if fail:
                 fail.reply="Əvvəlki təklif ləğv edildi. "+fail.reply
                 return fail
+        if re.search(r"\b(?:belke|bilmirem|fikirlesim|fikirleserem|sonra|hele ki|emin deyil\w*|gorek)\b", t) and not v:
+            return Answer("Təklifi bağladım, ödəniş edilmədi. Qərar verəndə yazın, yeni təklif hazırlayım.",
+                          ["HP-06"], "cancelled")
         if refusal(t) and (not v or v[-1]==p.mb):
             st.pop("buy",None)
             return Answer("Təklif ləğv edildi. Ödəniş edilmədi.",["HP-06"],"cancelled")
@@ -296,7 +350,11 @@ def decide(raw, rid, a, st, api, persist):
     if t in ("yox","xeyr","alma","legv et","imtina","dayan"):
         return Answer("Alış etmirəm. Hazırda açıq təklif yoxdur.",[],"cancelled")
     intent = MODEL.predict(t)
-    info = support(t,a,st,intent)
+    # "12 GB paket var?" asks whether a product exists, not how much traffic is left.
+    exists = bool(v) and re.search(r"\b(?:var|varmi|movcud\w*)\b", t) and not re.search(r"qal|istifade|ne qeder", t)
+    # "Necə ala bilərəm?" right after a pack was discussed is about that pack, not about reaching support.
+    howto = st.get("selected") and re.search(r"\bnece (?:ala|alim|al|qosul\w*|qos\w*|aktiv\w*)", t)
+    info = None if exists or howto else support(t,a,st,intent)
     if info:
         return info
     if re.search(r"pulqab|cuzdan|wallet",t) and not (v or old or st.get("selected")):
@@ -306,7 +364,8 @@ def decide(raw, rid, a, st, api, persist):
         return Answer("Neçə GB və neçə günlük internet lazımdır? Büdcənizi də qeyd edə bilərsiniz.", [], "clarify")
     if re.search(r"aktiv etme\b|sifaris etme\b|almaq istemir|aktivlesdirme\b|yalniz qiymet|sadece qiymet",t):
         return recommend(t+" sadece melumat",a,st,rid,None)
-    if duration(t) or re.search(r"\b(?:internet\w*|net|paket\w*|digimax\w*|premium\w*|tarif\w*|hefte\w*|ayliq|gb|mb|meqabayt|teklif ver)\b",t) or v or (
+    if (st.get("selected") and (REF.search(t) or howto)) or (re.search(r"\bbudce\w*", t) and amount(t) is not None) or \
+            duration(t) or re.search(r"\b(?:internet\w*|net|paket\w*|digimax\w*|premium\w*|tarif\w*|hefte\w*|ayliq|gb|mb|meqabayt|teklif ver)\b",t) or v or (
         st.get("topic")=="data" and (duration(t) or amount(t)!=None or BUY.search(t) or INFO.search(t) or
                                       REF.search(t) or wallet is not None or re.search("birinci|ikinci|sonuncu|ucuzunu|yenilen|budce",t))):
         return recommend(t,a,st,rid,old)

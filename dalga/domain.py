@@ -90,7 +90,8 @@ def excerpts(*ids, lead=""):
     lines = [lead] if lead else []
     for key in dict.fromkeys(ids):
         rec = KB[key]
-        title = rec["title"] + ". " if not rec["text"].startswith(rec["title"]) else ""
+        title = "" if rec["text"].startswith(rec["title"]) else \
+            rec["title"] + (" " if rec["title"][-1] in ".?!:" else ". ")
         lines.append(title + rec["text"])
     return Answer("\n\n".join(lines), list(ids))
 

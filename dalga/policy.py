@@ -116,6 +116,8 @@ def eligibility(a, p, pref):
 
 
 def offer(a, p, pref, rid):
+    if pref.get("hold"):
+        return unresolved()
     blocked = eligibility(a, p, pref)
     if blocked:
         return blocked
@@ -207,6 +209,7 @@ def confirm(a, op, state, api, persist):
         success = reconcile(a, op)
         if success:
             state.clear()
+            state["selected"] = p.id   # "one more" can refer to it; a new quote and consent are still needed
             return success
     if code in (400,401,409,422) and data.get("error") not in ("conflict", "outcome_unknown"):
         state.pop("checking", None)

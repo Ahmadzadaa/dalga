@@ -82,8 +82,10 @@ MODEL=IntentKNN()
 
 def normalize(s):
     t=norm(s.replace("₼"," manat ").replace("Premium+","premium plus ").replace("premium+","premium plus "))
-    for word,n in (("iki",2),("uc",3),("alti",6),("yeddi",7),("doqquz",9),("on iki",12),("iyirmi sekkiz",28)):
-        t = re.sub(r"\b"+word+r" (?=gb|qb|giqabayt|gun|manat|azn)", str(n)+" ",t)
+    # Longest first, so "on iki" is not read as "on 2". Only before a unit: "bir" alone stays a word.
+    for word,n in (("iyirmi sekkiz",28),("on iki",12),("bir",1),("iki",2),("uc",3),("dord",4),("bes",5),
+                   ("alti",6),("yeddi",7),("sekkiz",8),("doqquz",9),("on",10)):
+        t = re.sub(r"\b"+word+r" (?=gb|qb|gig|giq|qiq|geq|qeq|meq|mb|gun|hefte|manat|azn)", str(n)+" ",t)
     fixes = {"inernet":"internet","interet":"internet","internt":"internet",
              "paketdi":"paketdir","roaminq":"rominq","rouming":"rominq",
              "istiyirem":"isteyirem","istirem":"isteyirem","isdeyirem":"isteyirem"}

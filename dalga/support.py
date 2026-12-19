@@ -22,7 +22,14 @@ def support(t, a, state, intent):
     if has(r"(?:alinmadi|komek etmedi|duzelmedi|problem qal|yen[eə] de olmur|hele de olmur|hell olmadi|islemir hele)"):
         if state.get("topic") == "roam":
             return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
-        return helpdesk(state.get("issue","Mobil xidmətlə bağlı problemim davam edir. Xahiş edirəm, yoxlayın."))
+        facts = ["Xəttiniz birtərəfli bağlıdır, ödənişli xidmətlər işləmir." if a["line_status"] != "active"
+                 else "Xəttiniz açıqdır."]
+        if has("internet|net\\b|mobil data|trafik"):
+            facts.append("Aktiv əlavə paketiniz yoxdur." if not a["packs"] else
+                         "Son əlavə paketinizin " + str(a["packs"][-1]["used_pct"]) + "%-i istifadə olunub.")
+        facts.append(balances(a))
+        return helpdesk(state.get("issue","Mobil xidmətlə bağlı problemim davam edir. Xahiş edirəm, yoxlayın."),
+                        "Hesabda gördüyüm: " + " ".join(facts))
     if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztelecom|optik internet|fiber|sim karti\w* it"):
         if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
             return excerpts("PAY-07")
