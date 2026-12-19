@@ -96,9 +96,10 @@ def excerpts(*ids, lead=""):
     return Answer("\n\n".join(lines), list(ids))
 
 
-def helpdesk(summary, lead="", ids=()):
+def helpdesk(summary, lead="", ids=(), tail=False):
     return Answer((lead + "\n\n" if lead else "") +
-                  "Onlayn dəstəkdə “Operator” yazın. Göndərə biləcəyiniz xülasə\n"
+                  ("Göndərə biləcəyiniz xülasə\n" if tail else
+                   "Onlayn dəstəkdə “Operator” yazın. Göndərə biləcəyiniz xülasə\n") +
                   f"“{summary}”", [*ids, "SUP-01", "HP-08"], "support")
 
 

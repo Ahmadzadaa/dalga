@@ -360,6 +360,22 @@ class Contract(unittest.TestCase):
         self.ask("Bəli")
         self.buys(1)
 
+    def test_persistent_internet_issue_gives_next_steps(self):
+        self.start("standard")
+        reply=self.ask("İnternetim işləmir, telefonu söndürüb yandırdım, yenə də olmur")
+        self.assertIn("Xəttiniz açıqdır", reply)
+        self.assertIn("Əsas balans", reply)
+        self.assertIn("BAL-01", self.result["source_ids"])
+        self.assertIn("Telefonu söndürüb yandırdım", reply)
+        self.assertIn("Operator", reply)
+        self.start("used95")
+        self.ask("İnternet işləmir hələ, kömək etmədi")
+        self.assertIn("NET-08", self.result["source_ids"])
+        self.start("blocked")
+        self.ask("İnternetim yenə də olmur")
+        self.assertIn("LINE-03", self.result["source_ids"])
+        self.buys(0)
+
     def test_parallel_replay(self):
         self.quote()
         t=self.store.turn(self.sid,"Bəli")

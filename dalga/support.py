@@ -1,6 +1,6 @@
 """Read-only service paths. Rules select sections, never compose unchecked numbers."""
 import re
-from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk
+from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk, money
 from .retrieval import INDEX
 from .charges import cancel_hint, explain
 
@@ -26,14 +26,7 @@ def support(t, a, state, intent):
     if has(r"(?:alinmadi|komek etmedi|duzelmedi|problem qal|yen[eə] de olmur|hele de olmur|hell olmadi|islemir hele)"):
         if state.get("topic") == "roam":
             return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
-        facts = ["Xəttiniz birtərəfli bağlıdır, ödənişli xidmətlər işləmir." if a["line_status"] != "active"
-                 else "Xəttiniz açıqdır."]
-        if has("internet|net\\b|mobil data|trafik"):
-            facts.append("Aktiv əlavə paketiniz yoxdur." if not a["packs"] else
-                         "Son əlavə paketinizin " + str(a["packs"][-1]["used_pct"]) + "%-i istifadə olunub.")
-        facts.append(balances(a))
-        return helpdesk(state.get("issue","Mobil xidmətlə bağlı problemim davam edir. Xahiş edirəm, yoxlayın."),
-                        "Hesabda gördüyüm: " + " ".join(facts))
+        return persistent_issue(t, a, state)
     if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztelecom|optik internet|fiber|sim karti\w* it"):
         if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
             return excerpts("PAY-07")
@@ -245,3 +238,45 @@ def retrieved(t, prefixes=()):
         return excerpts(first)
     return Answer("Mən mobil internet paketləri, tariflər, balans, xəttin vəziyyəti və rominq üzrə kömək edə "
                   "bilərəm. Bu mövzularda nəyi öyrənmək istəyirsiniz?", [], "clarify")
+
+
+def persistent_issue(t, a, state):
+    """A problem that survived the user's own attempt: account facts, then only KB-backed next steps."""
+    has = lambda p: re.search(p, t) is not None
+    net = has(r"internet|\bnet\b|mobil data|trafik|sayt|youtube|instagram|whatsapp")
+    blocked = a["line_status"] != "active"
+    pack = a["packs"][-1] if a["packs"] else None
+    facts = ["Xəttiniz birtərəfli bağlıdır, ödənişli xidmətlər işləmir." if blocked else "Xəttiniz açıqdır."]
+    if net:
+        facts.append("Aktiv əlavə paketiniz yoxdur." if not pack else
+                     f"Son əlavə paketinizin {pack['used_pct']}%-i istifadə olunub.")
+    facts.append(balances(a))
+    steps, ids = [], []
+    if blocked:
+        steps.append("Balansı ən azı 1 AZN artırın. Xətt açılandan sonra interneti yenidən yoxlayın.")
+        ids += ["LINE-03", "LINE-04"]
+    elif net:
+        if pack and pack["used_pct"] >= 95:
+            steps.append(f"Paketin həcmi demək olar bitib. Onu yeniləmək və ya daha böyük paket almaq olar. "
+                         "Paketsiz istifadədə 1 MB-ın qiymətini əsas tarif müəyyən edir.")
+            ids.append("NET-08")
+        steps.append("Azercell tətbiqinin “Əsas balans” bölməsində tarif internetinin qalığını yoxlayın. "
+                     "Qalıq bitibsə, internet üçün əlavə paket lazımdır.")
+        ids.append("BAL-01")
+        if a.get("roaming_active") and has(r"xaric|rominq|seyahet|sefer"):
+            steps.append("Xaricdəsinizsə, telefonda şəbəkə seçimini əl rejiminə keçirin və Azercell-in "
+                         "tərəfdaşı olan yerli operatoru seçin.")
+            ids.append("ROAM-02")
+    tried = []
+    if has(r"sondur|yandir|yeniden basla|restart|telefonu (?:sondur|baglayib)"):
+        tried.append("Telefonu söndürüb yandırdım, kömək etmədi.")
+    what = "Mobil internet işləmir." if net else "Mobil xidmətlə bağlı problemim davam edir."
+    summary = state.get("issue") or " ".join([what, *tried,
+        ("Xətt birtərəfli bağlıdır." if blocked else "Xətt açıqdır."),
+        f"Mobil balans {money(a['mobile_q'])}.", "Xahiş edirəm, yoxlayın."])
+    lead = "Hesabda gördüyüm: " + " ".join(facts)
+    if steps:
+        lead += "\n\nİndi edə biləcəyiniz:\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(steps, 1))
+        return helpdesk(summary, lead + "\n\n" + ("Bunlar" if len(steps) > 1 else "Bu") +
+                        " kömək etməsə, onlayn dəstəkdə “Operator” yazın.", ids, tail=True)
+    return helpdesk(summary, lead, ids)
