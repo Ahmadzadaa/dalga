@@ -13,7 +13,7 @@ import urllib.request
 from collections import OrderedDict
 
 API = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64"
-DEFAULT_VOICES = "ZQJv3hwvRAIC7fvWZ1Qr:Səs 1,DZaip8UahF0Qri1FxU8M:Səs 2"
+DEFAULT_VOICES = "DZaip8UahF0Qri1FxU8M:Qadın,ocQBuvVZ5pyrWVLjoczx:Kişi"
 MAX_TEXT = 900   # characters sent per request: one reply, not a document
 _cache, _lock = OrderedDict(), threading.Lock()
 

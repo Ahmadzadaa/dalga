@@ -641,15 +641,22 @@ function answer(d){
   return h("div.msg.bot", null, mascot(), stack);
 }
 // Optional "Dinlə": the server reads a reply aloud (ElevenLabs). Shown only when the server has a key.
-const TTS = {on: false, audio: null, btn: null, url: ""};
+const TTS = {on: false, audio: null, btn: null, url: "", voice: ""};
 async function ttsInit(){
   try {
     const r = await fetch("/ui/tts"), c = await r.json();
     if (!c.enabled || !c.voices?.length) return;
     const pick = $("voicePick"), saved = localStorage.getItem("dalga.voice");
-    for (const v of c.voices) pick.append(h("option", {value: v.id, text: v.label}));
-    if (c.voices.some(v => v.id === saved)) pick.value = saved;
-    pick.addEventListener("change", () => { localStorage.setItem("dalga.voice", pick.value); ttsStop(); });
+    TTS.voice = c.voices.some(v => v.id === saved) ? saved : c.voices[0].id;
+    const mark = () => { for (const b of pick.children){ const on = b.dataset.id === TTS.voice; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); } };
+    for (const v of c.voices){
+      const sign = /qad|female|woman/i.test(v.label) ? "♀" : /ki[sş]i|male|man/i.test(v.label) ? "♂" : "";
+      const kind = sign === "♀" ? ".f" : sign === "♂" ? ".m" : "";
+      pick.append(h("button" + kind, {type: "button", role: "radio", "data-id": v.id, title: v.label + " səsi",
+        on: {click: () => { TTS.voice = v.id; localStorage.setItem("dalga.voice", v.id); ttsStop(); mark(); }}},
+        sign && h("i", {text: sign, "aria-hidden": "true"}), h("span", {text: v.label})));
+    }
+    mark();
     pick.hidden = false;
     TTS.on = true;
   } catch { /* no voice, the chat works the same */ }
@@ -667,7 +674,7 @@ function listenButton(text){
     TTS.btn = b; b.classList.add("wait"); b.lastChild.textContent = "Hazırlanır…";
     try {
       const r = await fetch("/ui/tts", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({text, voice: $("voicePick").value})});
+        body: JSON.stringify({text, voice: TTS.voice})});
       if (!r.ok || TTS.btn !== b) throw new Error();
       TTS.url = URL.createObjectURL(await r.blob());
       TTS.audio = new Audio(TTS.url);
