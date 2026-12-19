@@ -1,6 +1,6 @@
 """Conversation controller. Slots are typed numbers/enums, never a raw transcript."""
 import re
-from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, account_fields,
+from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, account_fields, SECRET, SECRET_WARNING,
                      money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
@@ -331,6 +331,15 @@ def _decide(raw, rid, a, st, api, persist):
                 "Digər suallarınıza cavab verə bilərəm." if same else
                 "Alışın nəticəsini təsdiqləyə bilmirəm. Təkrar ödəniş göndərmirəm.")
         return helpdesk("Paket alışının nəticəsini və son ödənişi yoxlamağınızı xahiş edirəm.", lead, ["HP-07"])
+    if SECRET.search(raw):
+        # Warn first, then answer the rest of the message with the secret removed. Never echo it.
+        rest = SECRET.sub(" ", raw).strip(" ,.;:-")
+        if old:
+            st["quote"] = old
+        ans = _decide(rest, rid, a, st, api, persist) if re.search(r"[^\W\d_]{3,}", rest) else None
+        if ans is None or ans.reply.startswith("Mən mobil internet paketləri") or ans.event == "clarify" and not ans.sources:
+            return Answer(SECRET_WARNING, ["HP-08"], "refuse")
+        return Answer(SECRET_WARNING + "\n\n" + ans.reply, ["HP-08", *ans.sources], ans.event, ans.card, ans.trace)
     lang = foreign.language(raw)
     if lang:
         if lang == "ru" and HOSTILE_RU.search(raw):

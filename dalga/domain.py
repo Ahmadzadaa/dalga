@@ -81,6 +81,24 @@ PII = [
 ]
 
 
+# Secrets the user should never type: PIN with digits, CVV/CVC, OTP or confirmation code, a 16-digit card,
+# a password. USSD codes such as *100*00# and pack sizes such as "3 GB" do not match.
+SECRET = re.compile(
+    r"(?i)\b(?:pin|пин|puk)\w*\W+(?:\w+\W+)?\d{4,8}\b|\b(?:pin|пин)\W*\d{4,8}\b|"
+    r"\b(?:cvv|cvc|otp|parol\w*|şifr\w*|sifre\w*|пароль\w*)\b(?:\W+\d{3,8}\b)?|"
+    r"\b(?:təsdiq|tesdiq|sms|одноразов\w*|код\w*)\s+kod\w*(?:\W+\d{3,8}\b)?|\bкод\w* подтвержд\w*(?:\W+\d{3,8}\b)?|"
+    r"(?<![\d*#])(?:\d{4}[ -]?){3}\d{4}(?![\d#])")
+SECRET_WARNING = "Təhlükəsizlik üçün PIN, kart və ya təsdiq kodunu heç kimə, o cümlədən mənə yazmayın."
+
+
+def mask_log(text):
+    """For logs and traces: every secret or personal value becomes [MASKED]."""
+    text = SECRET.sub("[MASKED]", str(text))
+    for rx, _ in PII:
+        text = rx.sub("[MASKED]", text)
+    return text
+
+
 def mask_pii(text):
     for rx, repl in PII:
         text = rx.sub(repl, text)

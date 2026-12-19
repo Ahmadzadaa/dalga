@@ -504,6 +504,31 @@ class Contract(unittest.TestCase):
         self.assertIn("«Tarif: DigiMax", r)
         self.assertTrue({"SUP-01", "SUP-02", "HP-08"} <= set(self.result["source_ids"]))
 
+    def test_f3_pii_guard(self):
+        import io, contextlib
+        warn = "Təhlükəsizlik üçün PIN, kart və ya təsdiq kodunu heç kimə, o cümlədən mənə yazmayın."
+        self.start("standard")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            r = self.ask("pin kodum 1234, balansım?")
+        self.assertTrue(r.startswith(warn), r)
+        self.assertIn("AZN", r)
+        self.assertIn("HP-08", self.result["source_ids"])
+        self.assertNotIn("1234", r + out.getvalue())
+        # a standalone 1234 (hex hashes in the store may contain the digits by chance)
+        self.assertIsNone(re.search(rb"(?<![0-9a-f])1234(?![0-9a-f])", (Path(self.tmp.name) / "state.sqlite3").read_bytes()))
+        r = self.ask("4169 7388 1234 5678")
+        self.assertTrue(r.startswith(warn))
+        self.assertNotIn("5678", r)
+        self.assertIn("HP-03", (self.ask("0501234567 kimindir"), self.result["source_ids"])[1])
+        r = self.ask("3 GB al")
+        self.assertNotIn(warn, r)
+        self.assertIn("9,00 AZN", r)
+        r = self.ask("*100*00#")
+        self.assertNotIn(warn, r)
+        self.assertNotIn("HP-03", self.result["source_ids"])
+        self.buys(0)
+
     def test_one_money_format(self):
         import re
         self.start("standard")
