@@ -613,6 +613,28 @@ class Contract(unittest.TestCase):
         self.buys(1)
         self.assertRegex(self.ask("Сколько стоит 3 ГБ?"), "[а-я]")   # Russian keeps the Russian reply
 
+    def test_cyrillic_reply_in_both_scripts_then_chosen_one(self):
+        from dalga.cyrillic import to_cyrillic
+        self.assertEqual(to_cyrillic("Kodu *100*3# yığın və ya 2525-ə “3” göndərin, 9,00 AZN (NET-01)."),
+                         "Коду *100*3# јығын вә ја 2525-ә “3” ҝөндәрин, 9,00 AZN (NET-01).")
+        self.start("split")
+        r = self.ask("Мән 28 ҝүнлүк 3 ГБ истәјирәм")
+        self.assertIn("təsdiqləyirsiniz", r)
+        self.assertIn("тәсдигләјирсиниз", r)
+        self.assertIn("Hansı əlifba ilə davam edək?", r)
+        self.assertIn("NET-01", self.result["source_ids"])
+        r = self.ask("Кирил")   # the choice keeps the open offer and charges nothing
+        self.assertIn("кирил әлифбасы", r)
+        self.assertEqual(self.result["source_ids"], [])
+        self.buys(0)
+        r = self.ask("Бәли")
+        self.assertIn("активләшдирилди", r)
+        self.assertNotIn("aktivləşdirildi", r)
+        self.buys(1)
+        self.assertIn("баланс", self.ask("Balansım nə qədərdir?").lower())   # the choice outlives the purchase
+        self.assertIn("latın", self.ask("latın əlifbası ilə yaz"))
+        self.assertNotRegex(self.ask("3 GB neçəyədir?"), "[а-я]")
+
     def test_tariff_request_and_top_up(self):
         self.start("split")   # 6 AZN mobile, 5 AZN wallet
         r = self.ask("pp100 al")

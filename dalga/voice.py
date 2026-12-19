@@ -37,6 +37,13 @@ def config():
 
 def speech_text(text):
     """The reply as it should be heard: money in manat and qəpik, units in words, no symbols."""
+    blocks = [b for b in text.split("\n\n") if b.strip()]
+    latin = [b for b in blocks if not re.search(r"[\u0400-\u04ff]", b)]
+    if latin and len(latin) < len(blocks):   # a reply in both scripts: read it once
+        text = "\n\n".join(latin)
+    elif not latin:
+        from .cyrillic import _latin
+        text = _latin(text)
     t = text.replace("\u2063", " ")
     t = re.sub(r"(\d+),00\s*AZN", r"\1 manat", t)
     t = re.sub(r"(\d+),(\d{2})\s*AZN", lambda m: f"{m[1]} manat {int(m[2])} qəpik", t)

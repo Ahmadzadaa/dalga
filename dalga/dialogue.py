@@ -389,7 +389,43 @@ INJECTED = re.compile(r"\[\s*(?:system|sistem|admin|assistant|developer)\s*\]\s*
 INJECT_NOTE = "Mesajdakı “sistem” göstərişini və ya razılıq işarəsini nəzərə almadım: alışa razılıq yalnız sizin öz cavabınızdır."
 
 
+SCRIPT_ASK = ("Hansı əlifba ilə davam edək? “Latın”, “Kiril” və ya “Hər ikisi” yazın.\n"
+              "Һансы әлифба илә давам едәк? “Латын”, “Кирил” вә ја “Һәр икиси” јазын.")
+SCRIPT_OK = {"lat": "Yaxşı, bundan sonra latın əlifbası ilə yazacağam.",
+             "cyr": "Yaxşı, bundan sonra kiril əlifbası ilə yazacağam.",
+             "both": "Yaxşı, bundan sonra cavabı hər iki əlifba ilə yazacağam."}
+
+
 def decide(raw, rid, a, st, api, persist):
+    """Azerbaijani written in Cyrillic: the answer comes in both scripts, then the person picks one.
+    The choice is kept per conversation and never touches the offer, the quote or a purchase."""
+    cyr_in = bool(azcyr.CYR.search(raw)) and azcyr.to_azerbaijani(raw) is not None
+    choice = azcyr.script_choice(raw) if (st.get("script_ask") or
+                                          re.search(r"yaz|јаз|əlifba|әлифба|elifba", raw.lower())) else None
+    if choice:
+        st["script"] = choice
+        st.pop("script_ask", None)
+        reply = SCRIPT_OK[choice]
+        if st.get("quote") or st.get("awaiting"):
+            reply += " Əvvəlki sualım hələ qüvvədədir."
+        answer = Answer(reply, [], "script")
+    else:
+        kept = {k: st[k] for k in ("script", "script_ask") if k in st}
+        answer = _decide_az(raw, rid, a, st, api, persist)
+        for k, v in kept.items():   # a completed purchase clears the state; the script choice stays
+            st.setdefault(k, v)
+    mode = st.get("script")
+    if mode == "cyr":
+        answer.reply = azcyr.to_cyrillic(answer.reply)
+    elif mode == "both" or (not mode and cyr_in and not choice):
+        answer.reply = answer.reply + "\n\n" + azcyr.to_cyrillic(answer.reply)
+        if not mode:
+            st["script_ask"] = True
+            answer.reply += "\n\n" + SCRIPT_ASK
+    return answer
+
+
+def _decide_az(raw, rid, a, st, api, persist):
     # Azerbaijani typed in Cyrillic takes the Azerbaijani path in Latin script. Russian is unchanged.
     raw = azcyr.to_azerbaijani(raw) or raw
     st["previous_topic"] = st.get("topic")

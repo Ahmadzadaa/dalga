@@ -117,3 +117,53 @@ def to_azerbaijani(raw):
 AZ_LETTERS = re.compile(r"[əğıöüşçƏĞİÖÜŞÇ]")
 # A dropped ј ("нечеедир" for "нечәјәдир") cannot be found by letter swaps.
 ALIAS = {"neceedir": "neçəyədir", "neceedi": "neçəyədir", "neceeye": "neçəyə", "necee": "neçəyə"}
+
+
+# Latin -> Azerbaijani Cyrillic, for replies to people who write in Cyrillic. Codes, numbers, acronyms,
+# quoted SMS words, links and brand names stay as they are, so every dialled code and keyword still works.
+TO_CYR = dict(zip("abcçdeəfgğhxıijkqlmnoöprsştuüvyz",
+                  "абҹчдеәфҝғһхыижкглмноөпрсштуүвјз"))
+BRANDS = {"azercell", "azercellim", "digimax", "premium", "plus", "kinon", "viju", "premier", "setanta", "sports",
+          "yandex", "kinopoisk", "music", "books", "whatsapp", "facebook", "messenger", "instagram", "tiktok",
+          "youtube", "microsoft", "teams", "aztelekom", "hackprop", "wallet", "android", "ios", "esim", "sim",
+          "intellic", "mobile", "media", "beat", "alpina", "infocell", "mobisky", "lsim", "smile", "brandsbox",
+          "data", "roaming", "wi", "fi", "id", "online", "ok", "dalğa"}
+TOKEN = re.compile(r"[“\"«][^”\"»]*[”\"»]|\S*[./@]\S*\w|\w+", re.U)
+
+
+def _word_to_cyr(w):
+    if (any(c.isdigit() for c in w) or (w.isupper() and len(w) > 1) or w.lower() in BRANDS
+            or any(c.isupper() for c in w[1:]) or not re.fullmatch(r"[A-Za-zƏəĞğİıÖöÜüŞşÇç]+", w)):
+        return w
+    out = []
+    for c in w:
+        if c == "İ":
+            out.append("И")
+        elif c == "I":
+            out.append("Ы")
+        else:
+            low = TO_CYR.get(c.lower(), c)
+            out.append(low.upper() if c.isupper() else low)
+    return "".join(out)
+
+
+def to_cyrillic(text):
+    def one(m):
+        s = m.group(0)
+        if s[0] in "“\"«" or re.search(r"[./@]", s):
+            return s
+        return _word_to_cyr(s)
+    return TOKEN.sub(one, text)
+
+
+# Which script the person wants after a Cyrillic message: a short reply naming one of them.
+CHOICE = [("both", re.compile(r"\b(?:h[əe]r iki|ikisi|һәр ики|икиси)", re.I)),
+          ("cyr", re.compile(r"\b(?:kiril|kirill|кирил|кирилл)", re.I)),
+          ("lat", re.compile(r"\b(?:lat[ıi]n|латын|латин)", re.I))]
+
+
+def script_choice(raw):
+    t = raw.strip().lower()
+    if not t or len(t.split()) > 5 or re.search(r"\d", t):
+        return None
+    return next((name for name, rx in CHOICE if rx.search(t)), None)
