@@ -4,7 +4,7 @@ from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts,
                      money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
-from .support import support, retrieved
+from .support import support, retrieved, not_in_kb, unknown_answer
 from .language import MODEL, normalize
 from . import foreign
 
@@ -441,6 +441,9 @@ def _decide(raw, rid, a, st, api, persist):
                           r"legv|sondur|dayandir|yenilen", t))
     # "Necə ala bilərəm?" right after a pack was discussed is about that pack, not about reaching support.
     howto = st.get("selected") and re.search(r"\bnece (?:ala|alim|al|qosul\w*|qos\w*|aktiv\w*)", t)
+    unknown = not_in_kb(t)
+    if unknown and not old:
+        return unknown_answer(unknown)
     info = None if exists or howto else support(t,a,st,intent)
     if info:
         return info

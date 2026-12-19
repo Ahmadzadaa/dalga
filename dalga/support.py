@@ -34,6 +34,38 @@ def named_service(t):
     return None
 
 
+from .domain import norm as _norm
+KB_TEXT = " " + " ".join(_norm(r["title"] + " " + r["text"]).replace("1 000", "1000") for r in KB.values()) + " "
+CAMPAIGN_TEXT = " " + " ".join(_norm(r["title"] + " " + r["text"]) for r in KB.values()
+                               if re.search(r"kampaniya|endirim|hədiyyə|bonus", r["title"] + r["text"], re.I)) + " "
+RIVALS = r"\b(?:bakcell|nar|naxtel|nar mobile)\b"
+
+
+def not_in_kb(t):
+    """A concrete product detail the user names (hours, MB size, short number, 5G, a promised campaign
+    figure) that no section of this release mentions. Answer that it is unknown; never guess a price."""
+    has = lambda p: re.search(p, t) is not None
+    missing = []
+    for n in re.findall(r"\b(\d{1,3}) *saat\w*", t):
+        if f" {n} saat" not in KB_TEXT: missing.append(f"{n} saatlıq paket")
+    for n in re.findall(r"\b(\d{2,4}) *(?:mb|meq\w*)\b", t):
+        if f" {n} mb " not in KB_TEXT: missing.append(f"{n} MB paket")
+    for n in re.findall(r"(?<![\d*#])\b(\d{4})\b(?! *(?:azn|manat|qepik|gb|mb|mbit|gun|saat|%|d\d))", t):
+        if f" {n}" not in KB_TEXT and not has(r"\b(?:19|20)\d\d\b"): missing.append(f"{n} nömrəsi")
+    for g in re.findall(r"\b([2-6]g)\b", t):
+        if f" {g} " not in KB_TEXT: missing.append(g.upper())
+    if has(r"kampaniya|aksiya|hediyye|bonus") and has(r"pulsuz|hediyye|verirsiniz|eşitdim|esitdim|dogrudur|duzdur"):
+        for n, u in re.findall(r"\b(\d{1,4}) *(gb|mb|deqiqe|manat|azn)\b", t):
+            if f" {n} {u}" not in CAMPAIGN_TEXT: missing.append("bu kampaniya")
+    return missing
+
+
+def unknown_answer(what):
+    return helpdesk(f"{what[0][0].upper() + what[0][1:]} barədə məlumat istəyirəm.",
+                    f"Bu məlumat bazada yoxdur: {', '.join(dict.fromkeys(what))} barədə təsdiqlənmiş qiymət və ya şərt "
+                    "yoxdur, ona görə təxmin etmirəm.")
+
+
 def account_read(t, a):
     """Questions about the user's own tariff, packs or last purchase: answer from the account."""
     has = lambda p: re.search(p, t) is not None
@@ -105,6 +137,13 @@ def support(t, a, state, intent):
     acct = account_read(t, a)
     if acct:
         return acct
+    if has(RIVALS):
+        return helpdesk("Nömrə daşıma və ya digər operatorlarla bağlı məlumat istəyirəm.",
+                        "Digər operatorların təklifləri və nömrə daşıma barədə bazada məlumat yoxdur. "
+                        "Azercell paketləri və tarifləri üzrə kömək edə bilərəm.")
+    unknown = not_in_kb(t)
+    if unknown:
+        return unknown_answer(unknown)
     service = named_service(t)
     if service and has(CANCEL + "|" + COST + "|abune"):
         return excerpts(service)
@@ -238,7 +277,8 @@ def support(t, a, state, intent):
             return excerpts("ROAM-04",lead=status)
         if has("fon |arxa plan|istifade etmir|elave xerc|pul cix|pul tutul|data roam"):
             return excerpts("ROAM-05")
-        if has("mb|qiymet|neceye|ne qeder|nece manat|xerc|tarif|siyahi|hansi operator|partnyor|deyeri"):
+        if has(r"mb|qiymet|neceye|ne qeder|nece manat|xerc|tarif|siyahi|hansi operator|partnyor|deyeri|"
+               r"paket\w* (?:al|qos|aktiv)|\bal\b|\bqos\b|aktiv et"):
             return helpdesk("Fakturasız xətt üçün səfər ölkəsində rominq qiymətlərini və uyğun operatorları bildirin.",
                             "Ölkələr üzrə qiymət cədvəli və tərəfdaşların tam siyahısı bazada yoxdur. "
                             "Azercell-in rominq səhifəsində fakturasız xətti seçin.",["ROAM-06"])
