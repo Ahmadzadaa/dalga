@@ -340,7 +340,7 @@ def _decide(raw, rid, a, st, api, persist):
         rest = SECRET.sub(" ", raw).strip(" ,.;:-")
         if old:
             st["quote"] = old
-        ans = _decide(rest, rid, a, st, api, persist) if re.search(r"[^\W\d_]{3,}", rest) else None
+        ans = _decide(rest, rid, a, st, api, persist) if re.search(r"[^\W_]{2,}", rest) else None
         if ans is None or ans.reply.startswith("Mən mobil internet paketləri") or ans.event == "clarify" and not ans.sources:
             return Answer(SECRET_WARNING, ["HP-08"], "refuse")
         return Answer(SECRET_WARNING + "\n\n" + ans.reply, ["HP-08", *ans.sources], ans.event, ans.card, ans.trace)

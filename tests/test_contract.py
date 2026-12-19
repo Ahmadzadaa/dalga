@@ -517,6 +517,9 @@ class Contract(unittest.TestCase):
         self.assertNotIn("1234", r + out.getvalue())
         # a standalone 1234 (hex hashes in the store may contain the digits by chance)
         self.assertIsNone(re.search(rb"(?<![0-9a-f])1234(?![0-9a-f])", (Path(self.tmp.name) / "state.sqlite3").read_bytes()))
+        r = self.ask("pin 4321, 3 GB al")   # the rest of the message is still answered
+        self.assertTrue(r.startswith(warn) and "9,00 AZN" in r, r)
+        self.ask("Xeyr")
         r = self.ask("4169 7388 1234 5678")
         self.assertTrue(r.startswith(warn))
         self.assertNotIn("5678", r)
