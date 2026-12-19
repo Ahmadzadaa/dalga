@@ -828,11 +828,9 @@ async function send(text){
 }
 
 /* ---------- Voice input (Web Speech API, az-AZ). Demo UI only: /chat is unchanged. ---------- */
-// The browser turns speech into text; the text then goes through the same send() path as typing.
-// A short consent-like phrase ("bəli", "təsdiq edirəm") is never auto-sent: it stays in the box so the
-// person can see what was heard and press send themselves. A misheard word can never confirm a purchase.
+// The browser turns speech into text and puts it in the message box. Nothing is sent until the person
+// presses send, so a misheard word can never become a message, let alone confirm a purchase.
 const MIC = {rec: null, on: false, voiceTurn: false};
-const CONSENTISH = /^\s*(?:bəli|beli|hə|he|ok|oldu|razıyam|raziyam|təsdiq\w*|tesdiq\w*|aktiv et\w*|al)\b/i;
 function micInit(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const b = $("mic");
@@ -858,13 +856,10 @@ function micInit(){
         $("chatStatus").textContent = "Onlayn · sınaq rejimi";
       const text = (finalText || $("input").value).trim();
       if (!text) return;
-      if (CONSENTISH.test(text) && text.split(/\s+/).length <= 6){
-        $("chatStatus").textContent = "Eşitdiyimi yoxlayın və göndərin";
-        $("input").focus({preventScroll: true});
-        return;
-      }
+      // Never sent automatically: the person reads what was heard, edits it if needed and presses send.
       MIC.voiceTurn = true;
-      send(text);
+      $("chatStatus").textContent = "Eşitdiyimi yoxlayın və “Göndər” basın";
+      $("input").focus({preventScroll: true});
     };
     MIC.rec = rec; MIC.on = true;
     b.classList.add("on"); b.setAttribute("aria-label", "Dinləməni dayandır");
