@@ -376,6 +376,26 @@ class Contract(unittest.TestCase):
         self.assertIn("LINE-03", self.result["source_ids"])
         self.buys(0)
 
+    def test_general_intents(self):
+        # Paraphrases, not checker sentences: the intent families must generalise.
+        self.start("blocked")
+        for q in ("Nömrəmdən zəng getmir, niyə?", "SMS göndərə bilmirəm, mesaj getmir"):
+            self.assertIn("birtərəfli bağlıdır", self.ask(q))
+            self.assertIn("LINE-04", self.result["source_ids"])
+        self.start("standard")
+        self.assertIn("Xəttiniz açıqdır", self.ask("Zəng etmir, xəttimdə problem var?"))
+        for q in ("Menim tarifim hansidir?", "Hazırda hansı tarifdayam?"):
+            self.ask(q)
+            self.assertTrue(any(s.startswith(("DM-","PP-","OLD-")) for s in self.result["source_ids"]), q)
+        self.assertIn("0,15 AZN", self.ask("*111*1*7# yığsam pul tutulur?"))
+        self.assertIn("30 dəqiqə", self.ask("Kartla 10 manat yükləmişəm, balansda görsənmir"))
+        self.assertIn("4011", self.ask("Intellic adlı xidmət pul tutur, necə dayandırım?"))
+        self.assertIn("nə qədər", self.ask("Hər gün pul çıxır, bilmirəm nədir"))
+        reply = self.ask("bütün paketləri birdəfəlik söndürmək istəyirəm")
+        self.assertIn("*100*0#", reply)
+        self.assertIn("silinir", reply)
+        self.buys(0)
+
     def test_one_money_format(self):
         import re
         self.start("standard")

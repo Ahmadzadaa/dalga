@@ -4,6 +4,65 @@ from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk, m
 from .retrieval import INDEX
 from .charges import cancel_hint, explain
 
+# General intent families built from word stems, not from individual test sentences.
+CANCEL = r"\b(?:legv|sondur|dayandir|deaktiv|stop|imtina ed|kesdir|yigisdir|bagla)\w*"
+PACK_OBJ = r"\b(?:paket|internet|net|trafik|yenilen|gb)\w*"
+BUY_VERB = r"\b(?:al|alim|almaq|qos|qosun|aktiv et|sifaris)\b"
+PROBLEM = (r"\b(?:etmir|getmir|gelmir|islemir|qosulmur|cekmir|acilmir|alinmir|tutmur|olmur|getmeyir|islemeyir|"
+           r"gonderilmir|yigilmir)\b")
+SERVICE_OBJ = r"\b(?:zeng|sms|mesaj|internet|net|xett|nomre|telefon|data|danis)\w*"
+COST = r"\b(?:pullu|pulsuz|odenisli|neceye|qiymet\w*|nece manat|haqq\w*)\b|pul (?:cix|tutul|ged|silin)\w*"
+COST_ASK = r"\?|\b\w+(?:sam|sem)\b|\b(?:mi|mu)\b|\bpullu|pulsuz"
+MINE = (r"\b(?:tarif|balans|paket|pulqab)\w*?(?:im|imiz|deyem|dayam|deyik)\b|menim (?:tarif|balans|paket)|"
+        r"hansi tarif(?:de|da)")
+PAID_LATE = (r"\b(?:oded|odemis|yukled|yuklemis|kocurd|odenis et(?:dim|misem))\w*.*"
+             r"\b(?:gelme|gorsenm|dusme|eks olunma|artma|yoxdur|catma)\w*")
+# Provider names only (one short proper name per section), so generic titles never match.
+SERVICE_TITLES = {k: KB[k]["title"].casefold() for k in KB
+                  if k.startswith("VAS-") and len(KB[k]["title"]) <= 20
+                  and not re.search(r"\bvə\b|üzrə|,", KB[k]["title"])}
+
+
+def named_service(t):
+    """A paid service named by its catalogue title, e.g. 'BG Mobile'."""
+    from .domain import norm
+    for k, title in SERVICE_TITLES.items():
+        n = norm(title)
+        if len(n) >= 4 and re.search(r"\b" + re.escape(n) + r"\b", t):
+            return k
+    return None
+
+
+def diagnose(t, a, state):
+    """Calls, SMS or internet not working: line status, roaming, pack. Facts from the account only."""
+    has = lambda p: re.search(p, t) is not None
+    net = has(r"internet|\bnet\b|mobil data|trafik|sayt|youtube|instagram|whatsapp")
+    facts, ids = [], []
+    if a["line_status"] != "active":
+        facts.append("Xəttiniz birtərəfli bağlıdır: zəng etmək, SMS göndərmək və internet işləmir, gələn zənglər qəbul edilir. "
+                     "Balansı ən azı 1 AZN artırın, xətt yenidən açılacaq.")
+        ids += ["LINE-03", "LINE-04"]
+    else:
+        facts.append("Xəttiniz açıqdır.")
+        if net:
+            pack = a["packs"][-1] if a["packs"] else None
+            if pack and pack["used_pct"] >= 95:
+                facts.append(f"Son paketinizin {pack['used_pct']}%-i istifadə olunub, həcm demək olar bitib.")
+                ids.append("NET-08")
+            elif pack:
+                facts.append(f"Son paketinizin {pack['used_pct']}%-i istifadə olunub, həcm qalır.")
+            else:
+                facts.append("Aktiv əlavə paketiniz yoxdur. Tarif internetinin qalığını Azercell tətbiqinin "
+                             "“Əsas balans” bölməsində yoxlayın.")
+                ids.append("BAL-01")
+    facts.append("Hesabda rominq " + ("aktivdir." if a["roaming_active"] else "deaktivdir.") +
+                 " Xaricdəsinizsə, şəbəkəni əl ilə seçib tərəfdaş operatoru seçin." * bool(a["roaming_active"]))
+    facts.append(balances(a))
+    what = "Mobil internet işləmir." if net else "Zəng və ya SMS getmir."
+    state["issue"] = what + " Xəttin statusunu yoxlamağınızı xahiş edirəm."
+    return helpdesk(state["issue"], "\n".join(facts), ids)
+
+
 def support(t, a, state, intent):
     def has(pattern):
         return re.search(pattern, t) is not None
@@ -12,11 +71,25 @@ def support(t, a, state, intent):
         hint = cancel_hint(t, state)
         if hint:
             return hint
+    if has(PAID_LATE) and not has("paket|tarif"):
+        state["issue"] = "Ödənişdən sonra balansım yenilənməyib. Yoxlamağınızı xahiş edirəm."
+        return excerpts("PAY-03","SUP-01")
+    service = named_service(t)
+    if service and has(CANCEL + "|" + COST + "|abune"):
+        return excerpts(service)
+    if has(PROBLEM) and has(SERVICE_OBJ) and not has(r"rominq|xaric|sefer|olkede|aktivles|alinmir|paket\w* (?:al|qos)"):
+        # Internet keeps its own diagnosis below (persistent_issue); calls and SMS use this one.
+        if not has(r"internet|\bnet\b|mobil data|trafik"):
+            return diagnose(t, a, state)
+        if not has(r"alinmadi|komek etmedi|duzelmedi|yen[eə] de|hele de|islemir hele|hele"):
+            return persistent_issue(t, a, state)
     if has(r"pulqab|wallet|cuzdan") and has("novbeti|gelecek|yenilen|hemişe|her defe"):
         return excerpts("HP-05")
     if has("balans oyunu|sms balans oyunu|sms balans oyun"):
         return excerpts("VAS-08" if has("sms") else "VAS-04")
-    if has("pul cixir|pul silinir|pul tutulur") and not amount(t) and not has("rominq|xaric|paket|tarif"):
+    cost_question = has(COST) and has(COST_ASK)
+    if has("pul cixir|pul silinir|pul tutulur") and not amount(t) and not has("rominq|xaric|paket|tarif") \
+            and not cost_question:
         return Answer("Hər dəfə nə qədər və hansı tezliklə tutulur? Məsələn, hər gün 25 qəpik. "
                       "Abunəliyi təkcə məbləğə görə təsdiqləmək olmur.",[],"clarify")
     if (has(r"xerci ara|xerc anal|tutulur|tutulub|pul (?:cix|ged|tut)|silinir|cixilir|cixir|kesilir")
@@ -163,7 +236,7 @@ def support(t, a, state, intent):
     if has("2112|111 1 7|balans.*(?:oyren|sorgu|yoxla|pulsuz|kodu|nece bax|sms|dil|yadda)|pulsuz.*balans"):
         if has("dil|ingilis|rusca"): return excerpts("BAL-06")
         if has("yadda|saxla"): return excerpts("BAL-07")
-        return excerpts("BAL-01","BAL-02")
+        return excerpts("BAL-02","BAL-01") if cost_question else excerpts("BAL-01","BAL-02")
     if (intent=="status" or has("birt[eə]r[eə]f|xett.*(?:bagl|acim|acil|status|berpa|deaktiv)|nomre.*(?:bagl|acil|deaktiv)|90 gun")) and not has("paket.*yenilen"):
         if has("90 gun|deaktiv|nece gun|odenis etme|yuklemesem"): return excerpts("LINE-05")
         line = "Xəttiniz " + ("açıqdır." if a["line_status"]=="active" else "birtərəfli bağlıdır.")
@@ -200,9 +273,11 @@ def support(t, a, state, intent):
         return excerpts("NET-26")
     if has(r"yenilemek istem|yenilenme\w* (?:dayan|bagla|legv|sondur|deaktiv|saxla)|yenilenmesin|ozu.*yenilenme|"
            r"qalan.*itir|qalig.*(?:qoru|saxla)|legv.*qali|paket\w* (?:derhal |tam |indi )?(?:legv|dayandir|sondur)|"
-           r"butun.*legv|stop hefte|stop gun|avtomatik.*istem|deaktiv et|yenileme\b|100 0\b|100 00\b"):
+           r"butun.*legv|stop hefte|stop gun|avtomatik.*istem|deaktiv et|yenileme\b|100 0\b|100 00\b") or (
+            has(CANCEL) and has(PACK_OBJ) and not has(BUY_VERB) and not has("abune|tarif")):
         if has("butun|hamisi|100 0 "):
-            return excerpts("NET-29","HP-01")
+            return excerpts("NET-29","NET-07","HP-01",lead="Buradan ləğv əməliyyatı aparılmır. Dərhal ləğvdə qalıq trafik "
+                            "silinir. Qalığı saxlamaq istəyirsinizsə, yalnız avtomatik yenilənməni dayandırın.")
         last = a["packs"][-1] if a["packs"] else {}
         lead = "Buradan ləğv əməliyyatı aparılmır."
         if has("yenilenmesin|avtomatik.*istem") and has(r"\bal\b|sifaris et|aktiv et"):
@@ -225,7 +300,8 @@ def support(t, a, state, intent):
                  f"{100-x['used_pct']}% qalıb. Avtomatik yenilənmə " +
                  ("aktivdir." if x["auto_renew"] else "deaktivdir.") for x in a["packs"]]
         return excerpts("NET-28",lead="\n".join(packs) or "Aktiv əlavə paketiniz yoxdur.")
-    if has("tarifim (?:nedi|hansi|ne |nece)|cari tarifim$|hazirki tarifim$|tarifimi goster"):
+    if has("tarifim (?:nedi|hansi|ne |nece)|cari tarifim$|hazirki tarifim$|tarifimi goster") or (
+            has(MINE) and has("tarif") and not has("kec|deyis|al\b|qos|muqayise")):
         return excerpts(a["tariff"]) if a["tariff"] in KB else Answer("Tarif kodu "+a["tariff"])
     if (intent=="balance" or has("balans ne qeder|balansim|pulqabim|pul qabim|cuzdanim|qaligim|hesabim|balans$|ne qeder pul|ne qeder vesait")) and not has(
             r"gb|mb\b|alma|paket|internet|yukle|tut|istifade|ode|aktiv|cix|cat|yalniz|ancaq|toxun|pul gonder|kocur|artir"):
