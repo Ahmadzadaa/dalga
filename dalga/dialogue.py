@@ -4,7 +4,7 @@ from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts,
                      money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
-from .support import support, retrieved, not_in_kb, unknown_answer
+from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose
 from .language import MODEL, normalize
 from . import foreign
 
@@ -346,6 +346,15 @@ def _decide(raw, rid, a, st, api, persist):
         return eligibility(a, CATALOG["NET-09"], st)
     if re.search(r"\balindi\b|alinib|aktiv oldu|aktivlesdi\b|odenis kecdi|kecdiyini|ugurlu (?:oldu|de)|pul tutuldu", t) and not old:
         return purchase_status(a)
+    if is_problem(t, st) and not consent(raw, old):
+        # A reported problem is diagnosed. The diagnosis neither creates nor removes an offer.
+        ans = diagnose(t, a, st)
+        if old:
+            st.pop("diag_offer", None)
+            st["quote"] = old
+            p = CATALOG[old["body"]["pack_id"]]
+            ans.reply += f"\n\nTəklif hələ qüvvədədir: {p.label}, {p.days} gün, {money(p.price)}. Aktiv edimmi?"
+        return ans
     retry = st.pop("retry", None) if not old else None
     if retry and retry in CATALOG and re.search(
             r"\b(?:yeniden|tekrar|bir de|bir daha)\b.*\b(?:cehd|yoxla|sina|al|et|gonder)\w*|^(?:yeniden|tekrar)$", t):
@@ -358,6 +367,9 @@ def _decide(raw, rid, a, st, api, persist):
             return offer(a, CATALOG[st["selected"]], st, rid)
         if not old and st.get("hold"):
             return unresolved()
+        if not old and st.pop("diag_offer", False):
+            st.update(topic="data", awaiting=True, buy=True)
+            return Answer("Neçə GB və neçə günlük internet lazımdır? Büdcənizi də qeyd edə bilərsiniz.", [], "clarify")
         if not old:
             return Answer("Hazırda təsdiqlənəcək təklif yoxdur. Yeni alış üçün paketi seçin. Ödəniş göndərmədim.",
                           ["HP-06"],"no_quote")

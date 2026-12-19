@@ -8,7 +8,7 @@ from .charges import cancel_hint, explain
 CANCEL = r"\b(?:legv|sondur|dayandir|deaktiv|stop|imtina ed|kesdir|yigisdir|bagla)\w*"
 PACK_OBJ = r"\b(?:paket|internet|net|trafik|yenilen|gb)\w*"
 BUY_VERB = r"\b(?:al|alim|almaq|qos|qosun|aktiv et|sifaris)\b"
-PROBLEM = (r"\b(?:etmir|getmir|gelmir|islemir|qosulmur|cekmir|acilmir|alinmir|tutmur|olmur|getmeyir|islemeyir|"
+PROBLEM = (r"\b(?:etmir|getmir|gelmir|islemir|qosulmur|cekmir|acilmir|alinmir|tutmur|olmur|getmeyir|islemeyir|tapmir|"
            r"gonderilmir|yigilmir|xarab\w*|nolub|ne olub|ne oldu)\b|\bne\b.{0,25}\b(?:gedir|isleyir|var)\b.{0,25}\bne\b")
 SERVICE_OBJ = r"\b(?:zeng|sms|mesaj|internet|net|xett|nomre|telefon|data|danis)\w*"
 COST = r"\b(?:pullu|pulsuz|odenisli|neceye|qiymet\w*|nece manat|haqq\w*)\b|pul (?:cix|tutul|ged|silin)\w*"
@@ -91,36 +91,75 @@ def account_read(t, a):
     return None
 
 
-def diagnose(t, a, state):
-    """Calls, SMS or internet not working: line status, roaming, pack. Facts from the account only."""
+ABROAD = (r"\b(?:xaric\w*|rominq\w*|rouminq|roaming|sefer\w*|olke\w*|turkiye\w*|gurcustan\w*|dubay\w*|"
+          r"almaniya\w*|almanya\w*|iran\w*|rusiya\w*|avropa\w*|italiya\w*|abroad|terefdas|serhed\w*)\b")
+PRICE_INFO = r"neceye|qiymet|nece manat|haqqinda|ne qederdir|\bnecedir\b"
+SERVICE_OBJ2 = SERVICE_OBJ + r"|\b(?:sebeke|siqnal|elaqe|rabite|antena)\w*"
+TRIED = r"alinmadi|komek etmedi|duzelmedi|hele de|yen[eə] de|islemir hele|el ile sec\w*|sondurub yandir\w*|yeniden basla\w*"
+
+
+def is_problem(t, state=None):
+    """The user reports that something does not work. Price or information questions are not problems,
+    and a failed purchase ("paket ala bilmirəm") has its own eligibility answer."""
     has = lambda p: re.search(p, t) is not None
-    net = has(r"internet|\bnet\b|mobil data|trafik|sayt|youtube|instagram|whatsapp")
-    facts, ids = [], []
-    if a["line_status"] != "active":
-        facts.append("Xəttiniz birtərəfli bağlıdır: zəng etmək, SMS göndərmək və internet işləmir, gələn zənglər qəbul edilir. "
-                     "Balansı ən azı 1 AZN artırın, xətt yenidən açılacaq.")
-        ids += ["LINE-03", "LINE-04"]
+    if has(PRICE_INFO) or has(r"aktivles|alinmir|ala bilmir|paket\w* (?:al|qos)|qosa bilmir|alis"):
+        return False
+    if has(r"sms|mesaj") and has(r"gelm|daxil olm|almir|qebul") and has(ABROAD):
+        return False   # incoming SMS abroad has its own section (ROAM-04)
+    return (has(PROBLEM) and has(SERVICE_OBJ2)) or \
+        has(r"\b(?:internet|net|sebeke|siqnal|elaqe|antena|rabite)\w* (?:yoxdur|yox|itib|kesilib|getmir|tapmir)\b") or \
+        has(r"\b(?:qosula|zeng ede|sms gondere|daxil ola|istifade ede|danisa) bilmir\w*") or \
+        has(r"\b(?:nolub|ne olub|niye islemir|niye getmir|tapmir)\b") or \
+        bool(state and state.get("diag") and has(TRIED))
+
+
+def diagnose(t, a, state):
+    """Diagnosis state machine. One account read (done by the engine for this message), checks in a
+    fixed order, the first match is the cause. Never creates or removes an offer."""
+    has = lambda p: re.search(p, t) is not None
+    abroad = has(ABROAD) or state.get("topic") == "roam"
+    data = has(r"internet|\bnet\b|mobil data|trafik|sayt|youtube|instagram|whatsapp") or not has(r"zeng|sms|mesaj|danis")
+    pack = a["packs"][-1] if a["packs"] else None
+    blocked = a["line_status"] != "active"
+    checks = ["✗ xətt birtərəfli bağlıdır" if blocked else "✓ xətt açıqdır"]
+    if abroad:
+        checks.append("✓ rominq aktivdir" if a["roaming_active"] else "✗ rominq aktiv deyil")
+    if pack:
+        checks.append(f"✗ paket bitib ({pack['used_pct']}%)" if pack["used_pct"] >= 100 else f"✓ paket var ({pack['used_pct']}%)")
     else:
-        facts.append("Xəttiniz açıqdır.")
-        if not net:
-            facts.append("Hesabda problem görünmür. Telefonu söndürüb yandırın, problem qalarsa dəstəyə yazın.")
-        if net:
-            pack = a["packs"][-1] if a["packs"] else None
-            if pack and pack["used_pct"] >= 95:
-                facts.append(f"Son paketinizin {pack['used_pct']}%-i istifadə olunub, həcm demək olar bitib.")
-                ids.append("NET-08")
-            elif pack:
-                facts.append(f"Son paketinizin {pack['used_pct']}%-i istifadə olunub, həcm qalır.")
-            else:
-                facts.append("Aktiv əlavə paketiniz yoxdur. Tarif internetinin qalığını Azercell tətbiqinin "
-                             "“Əsas balans” bölməsində yoxlayın.")
-                ids.append("BAL-01")
-    facts.append("Hesabda rominq " + ("aktivdir." if a["roaming_active"] else "deaktivdir.") +
-                 " Xaricdəsinizsə, şəbəkəni əl ilə seçib tərəfdaş operatoru seçin." * bool(a["roaming_active"]))
-    facts.append(balances(a))
-    what = "Mobil internet işləmir." if net else "Zəng və ya SMS getmir."
-    state["issue"] = what + " Xəttin statusunu yoxlamağınızı xahiş edirəm."
-    return helpdesk(state["issue"], "\n".join(facts), ids)
+        checks.append("✗ aktiv əlavə paket yoxdur")
+    head = "Yoxladım: " + " · ".join(checks)
+    tried = has(TRIED)
+    state["diag"] = True
+    if blocked:
+        rule, ids, body = "D1", ["LINE-03", "LINE-04"], (
+            "Xətt birtərəfli bağlıdır: zəng, SMS və internet işləmir, gələn zəng və SMS-lər qəbul olunur. "
+            "Ən azı 1 AZN yükləyin, sonra statusu yoxlayın.")
+    elif abroad and not a["roaming_active"]:
+        rule, ids, body = "D2", ["ROAM-01", "ROAM-02"], (
+            "Rominq aktiv deyil. Azercell tətbiqindən rominqi aktivləşdirin, sonra şəbəkəni əl ilə seçib "
+            "tərəfdaş operatora qoşulun.")
+    elif abroad:
+        rule, ids, body = "D3", ["ROAM-02", "ROAM-03"], (
+            "Rominq aktivdir. Şəbəkəni əl ilə seçin və tərəfdaş operatora qoşulun. Alınmasa, SIM kartı başqa "
+            "telefonda yoxlayın, sonra onlayn dəstəkdə “Operator” yazın.")
+    elif data and pack and pack["used_pct"] >= 100:
+        rule, ids, body = "D4", ["NET-08"], (
+            "Son paketin həcmi bitib. Onu yeniləmək və ya daha böyük paket almaq olar, paketsiz istifadə tarifin "
+            "1 MB qiyməti ilə hesablanır. Yeni paket təklif edim?")
+    elif data and not pack:
+        rule, ids, body = "D5", ["NET-08", "GEN-01"], (
+            "Aktiv əlavə paketiniz yoxdur. Tarif interneti bitmiş ola bilər, paketsiz trafik balansdan tutula bilər. "
+            "Yeni paket təklif edim?")
+    else:
+        rule, ids, body = "D6", ["SUP-01"], (
+            "Hesabda problem görünmür. Telefonu söndürüb yandırın və mobil datanın açıq olduğunu yoxlayın. "
+            "Davam edərsə, onlayn dəstəkdə “Operator” yazın.")
+    if rule in ("D4", "D5"):
+        state["diag_offer"] = True
+    if rule in ("D3", "D6") and tried:
+        body += " Siz artıq yoxlamısınız, ona görə dəstəyə müraciət edin."
+    return Answer(head + "\n" + body, ids, "diagnose", trace={"rule": rule, "checks": checks})
 
 
 def support(t, a, state, intent):
@@ -147,12 +186,8 @@ def support(t, a, state, intent):
     service = named_service(t)
     if service and has(CANCEL + "|" + COST + "|abune"):
         return excerpts(service)
-    if has(PROBLEM) and has(SERVICE_OBJ) and not has(r"rominq|xaric|sefer|olkede|aktivles|alinmir|paket\w* (?:al|qos)"):
-        # Internet keeps its own diagnosis below (persistent_issue); calls and SMS use this one.
-        if not has(r"internet|\bnet\b|mobil data|trafik"):
-            return diagnose(t, a, state)
-        if not has(r"alinmadi|komek etmedi|duzelmedi|yen[eə] de|hele de|islemir hele|hele"):
-            return persistent_issue(t, a, state)
+    if is_problem(t, state):
+        return diagnose(t, a, state)
     if has(r"pulqab|wallet|cuzdan") and has("novbeti|gelecek|yenilen|hemişe|her defe"):
         return excerpts("HP-05")
     if has("balans oyunu|sms balans oyunu|sms balans oyun"):
@@ -167,12 +202,7 @@ def support(t, a, state, intent):
             and not has("yenilen|paket|tarif")):
         return explain(t, state)
     if has(r"(?:alinmadi|komek etmedi|duzelmedi|problem qal|yen[eə] de olmur|hele de olmur|hell olmadi|islemir hele)"):
-        if state.get("topic") == "roam":
-            return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
-        return persistent_issue(t, a, state)
-    if (has(r"internet\w*|mobil data|\bnet\b") and has(r"islemir|qosulmur|acilmir|getmir|\bolmur|yoxdur") and
-            not has(r"xaric|rominq|paket\w* (?:al|lazim)|\bgb\b|budce|manat")):
-        return persistent_issue(t, a, state)
+        return diagnose(t, a, state)
     if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztele[ck]om|optik internet|fiber|sim karti\w* it"):
         if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
             return excerpts("PAY-07")

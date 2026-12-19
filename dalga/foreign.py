@@ -13,7 +13,7 @@ EN_WORDS = {"how", "much", "what", "whats", "is", "the", "my", "price", "cost", 
             "weekly", "month", "monthly", "days", "day", "left", "remaining", "cancel", "stop", "activate",
             "yes", "please", "need", "wallet", "which", "on", "am", "i", "me", "have", "a", "an", "data",
             "bundle", "daily", "renew", "renews", "line", "call", "calls", "working", "work", "it", "to", "and",
-            "go", "ahead", "sure", "okay"}
+            "go", "ahead", "sure", "okay", "no", "abroad", "network", "signal", "not", "internet"}
 AZ_LETTERS = re.compile(r"[əğıöüşçƏĞİÖÜŞÇ]")
 
 
@@ -33,6 +33,8 @@ def language(raw):
 
 # (pattern, Azerbaijani replacement); applied in order to the lower-cased message.
 RU = [
+    (r"нет\s+(?:интернета|связи|сети|сигнала)", " internet yoxdur "), (r"за\s+границ\w*|в\s+роуминге", " xaricdəyəm "),
+    (r"\bсет[ьи]\b|связ\w*|сигнал\w*", " şəbəkə "),
     (r"(\d+)\s*(?:гб|гиг\w*)", r" \1 gb "), (r"(\d+)\s*мб", r" \1 mb "), (r"гигабайт\w*", " gb "),
     (r"(\d+)\s*(?:дн\w*|день|сут\w*)", r" \1 gün "), (r"(\d+)\s*(?:ман\w*|azn|азн)", r" \1 manat "),
     (r"сколько\s+стои\w*|сколько\s+будет\s+стоить|какая\s+цена|цена|стоимост\w*|почём|почем", " neçəyədir "),
@@ -51,6 +53,8 @@ RU = [
     (r"\b(?:это|его|этот|эту)\b", " bu "),
 ]
 EN = [
+    (r"\bno\s+(?:internet|data|signal|network|service|connection)\b", " internet yoxdur "),
+    (r"\babroad\b|\boverseas\b", " xaricdəyəm "), (r"\bnetwork\b|\bsignal\b", " şəbəkə "),
     (r"(\d+)\s*(?:gb|gig\w*)\b", r" \1 gb "), (r"(\d+)\s*mb\b", r" \1 mb "),
     (r"(\d+)[\s-]*days?\b", r" \1 gün "), (r"(\d+)\s*(?:azn|manat)\b", r" \1 manat "),
     (r"how\s+much(?:\s+(?:is|does|for|are))?|price\w*|cost\w*|how\s+expensive", " neçəyədir "),
@@ -71,7 +75,7 @@ EN = [
 ]
 AZ_TOKEN = re.compile(r"^(?:\d+(?:[.,]\d+)?|gb|mb|gün|manat|neçəyədir|nə|qədər|qalıb|həftəlik|günlük|paket|internet|"
                       r"balansım|pulqabı|tarif|mənim|hansı|rominq|yenilənir|işləmir|zəng|sms|xətt|ləğv|et|"
-                      r"dayandır|bütün|al|bəli|yox|zəhmət|olmasa|necə|niyə|bu|[?!.,]|\*[\d*#]+#?)$")
+                      r"dayandır|bütün|al|bəli|yox|zəhmət|olmasa|necə|niyə|bu|xaricdəyəm|şəbəkə|yoxdur|[?!.,]|\*[\d*#]+#?)$")
 
 
 def to_az(raw, lang):
@@ -121,7 +125,13 @@ T = {
         renew_stop="Чтобы сохранить остаток, отключите только автопродление: *100*00#. "
                    "При немедленной отмене остаток трафика удаляется. Здесь я ничего не отключал.",
         scope="Я помогаю с мобильным интернетом, тарифами, балансом, состоянием линии и роумингом. Что вас интересует?",
-        generic="Подробности на азербайджанском:"),
+        D1="Линия заблокирована на исходящие: звонки, SMS и интернет не работают, входящие принимаются. Пополните баланс минимум на 1 AZN.",
+        D2="Роуминг не активен. Включите его в приложении Azercell и выберите сеть вручную.",
+        D3="Роуминг активен. Выберите сеть партнёра вручную. Если не помогло, проверьте SIM в другом телефоне и напишите «Operator» в онлайн-поддержку.",
+        D4="Объём пакета закончился. Можно продлить его или купить больший пакет. Предложить новый пакет?",
+        D5="Активных дополнительных пакетов нет. Трафик без пакета может списываться с баланса. Предложить пакет?",
+        D6="На счёте проблем не видно. Перезагрузите телефон и проверьте мобильные данные. Если не поможет, напишите «Operator» в онлайн-поддержку.",
+        checked="Проверено", generic="Подробности на азербайджанском:"),
     "en": dict(
         pack="The {gb} pack for {days} costs {price} and renews automatically.",
         split="{m} will be taken from the mobile balance and {w} from the wallet. Your base tariff does not change.",
@@ -142,7 +152,13 @@ T = {
         renew_stop="To keep the remaining data, stop only the auto-renewal: *100*00#. "
                    "Cancelling right away deletes the remaining data. I did not change anything.",
         scope="I can help with mobile data packs, tariffs, balance, line status and roaming. What would you like to know?",
-        generic="Details in Azerbaijani:"),
+        D1="Your line is blocked for outgoing use: calls, SMS and data do not work, incoming calls still arrive. Top up at least 1.00 AZN.",
+        D2="Roaming is off. Turn it on in the Azercell app and select the network manually.",
+        D3="Roaming is on. Select a partner network manually. If that fails, try the SIM in another phone and write “Operator” in online support.",
+        D4="Your pack's data is used up. You can renew it or buy a bigger pack. Shall I offer a new pack?",
+        D5="You have no active add-on pack. Data without a pack may be charged from the balance. Shall I offer a pack?",
+        D6="I see no problem on the account. Restart the phone and check mobile data. If it continues, write “Operator” in online support.",
+        checked="Checked", generic="Details in Azerbaijani:"),
 }
 
 
@@ -157,6 +173,12 @@ def render(ans, lang, a):
     pack = next((CATALOG[s] for s in src if s in CATALOG), None)
     bal = L["bal"].format(m=_m(a["mobile_q"], lang), w=_m(a["wallet_q"], lang))
     lines = []
+    rule = (ans.trace or {}).get("rule", "")
+    if rule.startswith("D") and rule in L:
+        ok = lambda c: ("✓ " if c.startswith("✓") else "✗ ")
+        line = L["open"] if a["line_status"] == "active" else L["blocked"].split(":")[0]
+        lines = [L["checked"] + ": " + ("✓ " if a["line_status"] == "active" else "✗ ") + line, L[rule]]
+        return Answer("\n".join(lines), src, ev, card, ans.trace)
     if ev == "quote" and pack:
         lines = [_pack_line(pack, lang), L["split"].format(m=_m(card.get("mobile", 0), lang),
                                                            w=_m(card.get("wallet", 0), lang)), L["confirm"]]

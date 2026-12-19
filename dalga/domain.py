@@ -93,6 +93,7 @@ class Answer:
     sources: list = field(default_factory=list)
     event: str = "info"
     card: dict = field(default_factory=dict)
+    trace: dict = field(default_factory=dict)   # internal only: never part of the /chat body
 
     def __post_init__(self):
         self.reply = mask_pii(self.reply)

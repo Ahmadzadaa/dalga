@@ -324,8 +324,8 @@ class Contract(unittest.TestCase):
     def test_complaint_states_account_facts(self):
         self.start("standard")
         reply = self.ask("İnternetim işləmir, telefonu söndürüb yandırdım, yenə də olmur")
-        self.assertIn("Xəttiniz açıqdır", reply)
-        self.assertIn("Operator", reply)
+        self.assertIn("✓ xətt açıqdır", reply)
+        self.assertIn("NET-08", self.result["source_ids"])   # D5: no add-on pack
 
     def test_lower_budget_requotes_within_it(self):
         self.quote()
@@ -363,14 +363,11 @@ class Contract(unittest.TestCase):
     def test_persistent_internet_issue_gives_next_steps(self):
         self.start("standard")
         reply=self.ask("İnternetim işləmir, telefonu söndürüb yandırdım, yenə də olmur")
-        self.assertIn("Xəttiniz açıqdır", reply)
-        self.assertIn("Əsas balans", reply)
-        self.assertIn("BAL-01", self.result["source_ids"])
-        self.assertIn("Telefonu söndürüb yandırdım", reply)
-        self.assertIn("Operator", reply)
-        self.start("used95")
-        self.ask("İnternet işləmir hələ, kömək etmədi")
+        self.assertIn("✓ xətt açıqdır", reply)
         self.assertIn("NET-08", self.result["source_ids"])
+        self.start("used95")   # 95% is not used up (D4 needs 100%): nothing found on the account -> D6
+        self.ask("İnternet işləmir hələ, kömək etmədi")
+        self.assertIn("SUP-01", self.result["source_ids"])
         self.start("blocked")
         self.ask("İnternetim yenə də olmur")
         self.assertIn("LINE-03", self.result["source_ids"])
@@ -383,7 +380,7 @@ class Contract(unittest.TestCase):
             self.assertIn("birtərəfli bağlıdır", self.ask(q))
             self.assertIn("LINE-04", self.result["source_ids"])
         self.start("standard")
-        self.assertIn("Xəttiniz açıqdır", self.ask("Zəng etmir, xəttimdə problem var?"))
+        self.assertIn("✓ xətt açıqdır", self.ask("Zəng etmir, xəttimdə problem var?"))
         for q in ("Menim tarifim hansidir?", "Hazırda hansı tarifdayam?"):
             self.ask(q)
             self.assertTrue(any(s.startswith(("DM-","PP-","OLD-")) for s in self.result["source_ids"]), q)
@@ -437,6 +434,64 @@ class Contract(unittest.TestCase):
         self.assertIn("köhnə təklifi göndərmədim", reply)
         self.buys(0)
 
+    def _with_account(self, **changes):
+        from unittest.mock import patch
+        from dalga.gateway import Account
+        real = Account.read
+        def read(acc):
+            a = real(acc)
+            return dict(a, **changes) if a else a
+        return patch.object(Account, "read", read)
+
+    def test_f1_diagnosis(self):
+        from unittest.mock import patch
+        from dalga.gateway import Account
+        self.start("blocked")
+        r = self.ask("internet getmir")
+        self.assertTrue(r.startswith("Yoxladım: ✗ xətt birtərəfli bağlıdır"))
+        self.assertEqual(self.result["source_ids"], ["LINE-03", "LINE-04"])
+        self.start("standard")
+        with self._with_account(roaming_active=False):
+            r = self.ask("Xaricdəyəm, internet yoxdur")
+        self.assertIn("✗ rominq aktiv deyil", r)
+        self.assertEqual(self.result["source_ids"], ["ROAM-01", "ROAM-02"])
+        with self._with_account(roaming_active=True):
+            self.ask("Xaricdəyəm, şəbəkə yoxdur")
+        self.assertEqual(self.result["source_ids"], ["ROAM-02", "ROAM-03"])
+        with self._with_account(packs=[{"pack_id": "NET-01", "used_pct": 100, "auto_renew": True}]):
+            r = self.ask("İnternet işləmir")
+        self.assertIn("✗ paket bitib (100%)", r)
+        self.assertIn("Yeni paket təklif edim?", r)
+        self.assertEqual(self.result["source_ids"], ["NET-08"])
+        r = self.ask("Bəli")   # yes to "shall I offer?" asks which pack, never buys
+        self.assertIn("Neçə GB", r)
+        self.buys(0)
+        self.start("standard")
+        self.ask("internet yoxdur")
+        self.assertEqual(self.result["source_ids"], ["NET-08", "GEN-01"])
+        with self._with_account(packs=[{"pack_id": "NET-01", "used_pct": 42, "auto_renew": True}]):
+            r = self.ask("Niyə internet işləmir?")
+        self.assertIn("✓ paket var (42%)", r)
+        self.assertEqual(self.result["source_ids"][0], "SUP-01")
+        self.ask("6 GB internet neçəyədir?")   # a price question is not a trigger
+        self.assertNotIn("Yoxladım", self.result["reply"])
+        self.assertIn("NET-02", self.result["source_ids"])
+        self.start("blocked")
+        r = self.ask("Не работает интернет")
+        self.assertIn("LINE-03", self.result["source_ids"])
+        self.assertRegex(r, "[а-я]")
+        self.buys(0)
+
+    def test_f1_diagnosis_keeps_open_offer(self):
+        self.start("split")
+        self.quote()
+        r = self.ask("İnternet işləmir")
+        self.assertIn("Yoxladım", r)
+        self.assertIn("Təklif hələ qüvvədədir", r)
+        self.buys(0)
+        self.ask("Bəli")
+        self.buys(1)
+
     def test_one_money_format(self):
         import re
         self.start("standard")
@@ -449,8 +504,8 @@ class Contract(unittest.TestCase):
     def test_first_internet_complaint_gets_steps(self):
         self.start("standard")
         reply=self.ask("İnternetim işləmir, nə edim?")
-        self.assertIn("BAL-01", self.result["source_ids"])
-        self.assertIn("Operator", reply)
+        self.assertEqual(self.result["source_ids"], ["NET-08", "GEN-01"])   # D5
+        self.assertIn("Yeni paket təklif edim?", reply)
         self.assertEqual(self.ask("Mənə internet lazımdır.").count("GB"), 1)
         self.buys(0)
 
