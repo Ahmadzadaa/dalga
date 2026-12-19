@@ -1,0 +1,152 @@
+"""Canonical, offline product catalog. Money in integer qəpik, volume in MB."""
+from dataclasses import dataclass, field
+from pathlib import Path
+import json
+import re
+import unicodedata
+
+ROOT = Path(__file__).resolve().parents[1]
+KB = {}
+for file in sorted((ROOT / "kit/kb/jsonl").glob("*.jsonl")):
+    for row in map(json.loads, file.read_text(encoding="utf-8").splitlines()):
+        key = row["source_id"]
+        if key in KB:
+            raise ValueError("Duplicate source " + key)
+        KB[key] = row
+
+
+def norm(s):
+    s = unicodedata.normalize("NFC", s).casefold().translate(
+        str.maketrans("əıöüşçğ", "eiouscg", "\u0307"))
+    s = re.sub(r"(?<=\d)[,.](?=\d)", "d", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return " ".join(s.split())
+
+
+def money(q):
+    return f"{q // 100},{q % 100:02d} AZN"
+
+
+def num(s):
+    """Parse an already validated positive AZ decimal as hundredths."""
+    units, _, rest = s.partition("d")
+    return int(units) * 100 + int(rest.ljust(2, "0")[:2])
+
+
+def amount(t):
+    m = re.search(r"\b(\d{1,5}(?:d\d{1,2})?) *(azn|manat|qepik|qep|azm|man\b|m\b)", t)
+    if m:
+        return int(m[1]) if m[2].startswith("qep") and "d" not in m[1] else num(m[1])
+    m = re.search(r"\b(?:budce\w*|maksimum|limitim) +(\d{1,4}(?:d\d{1,2})?)\b(?! *(?:gb|gun|mb))", t)
+    return num(m[1]) if m else None
+
+
+@dataclass(frozen=True)
+class Pack:
+    id: str
+    mb: int
+    days: int
+    price: int
+
+    @property
+    def label(self):
+        return (str(self.mb / 1000).removesuffix(".0").replace(".", ",") + " GB"
+                if self.mb >= 1000 else f"{self.mb} MB")
+
+    @property
+    def summary(self):
+        return f"{self.label} əlavə internet • {self.days} gün • {money(self.price)}. Avtomatik yenilənir."
+
+
+# Typed projection of the supplied NET sections. Only three are executable.
+CATALOG = {p.id: p for p in [
+    Pack("NET-12", 350, 1, 99), Pack("NET-13", 1500, 1, 199),
+    Pack("NET-09", 2000, 7, 400), Pack("NET-01", 3000, 28, 900),
+    Pack("NET-02", 6000, 28, 1200), Pack("NET-03", 12000, 28, 1900),
+    Pack("NET-04", 30000, 28, 2900), Pack("NET-05", 56000, 28, 3900)
+]}
+ALLOWED = ("NET-09", "NET-01", "NET-02")
+TARIFF = {300: "DM-01", 1000: "DM-02", 3000: "DM-03", 5000: "DM-04",
+          10000: "DM-05", 25000: "DM-06", 60000: "PP-01", 100000: "PP-02"}
+
+
+@dataclass
+class Answer:
+    reply: str
+    sources: list = field(default_factory=list)
+    event: str = "info"
+    card: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.sources = list(dict.fromkeys(self.sources))
+        if any(k not in KB for k in self.sources) or not self.reply.strip():
+            raise ValueError("Unknown citation or empty reply")
+
+    def public(self):
+        return {"reply": self.reply, "source_ids": self.sources}
+
+
+def excerpts(*ids, lead=""):
+    lines = [lead] if lead else []
+    for key in dict.fromkeys(ids):
+        rec = KB[key]
+        title = rec["title"] + ". " if not rec["text"].startswith(rec["title"]) else ""
+        lines.append(title + rec["text"])
+    return Answer("\n\n".join(lines), list(ids))
+
+
+def helpdesk(summary, lead="", ids=()):
+    return Answer((lead + "\n\n" if lead else "") +
+                  "Onlayn dəstəkdə “Operator” yazın. Göndərə biləcəyiniz xülasə\n"
+                  f"“{summary}”", [*ids, "SUP-01", "HP-08"], "support")
+
+
+def balances(a):
+    return f"Mobil balansınız {money(a['mobile_q'])}, pulqabınızda {money(a['wallet_q'])} var."
+
+
+def public_account(a):
+    return {**{k: a[k] for k in ("mobile_q","wallet_q","line_status","roaming_active")},
+            "tariff": KB.get(a["tariff"], {}).get("title", a["tariff"]), "tariff_id": a["tariff"],
+            "packs": [{"id": p["pack_id"], "name": CATALOG[p["pack_id"]].label, "mb": CATALOG[p["pack_id"]].mb,
+                       "days": CATALOG[p["pack_id"]].days, "used": p["used_pct"],
+                       "renew": p["auto_renew"]} for p in a["packs"]]}
+
+
+# Typed projection of the DM and PP tariff sections for the app screens.
+# tests/test_contract.py checks every figure against the section text.
+PLANS = {p[0]: p for p in [
+    # id, family, price, days, internet MB, minutes, SMS, extras (label, detail, MB)
+    ("DM-01", "DigiMax", 100, 1, 300, 30, 15, ()),
+    ("DM-02", "DigiMax", 400, 7, 1000, 100, 50, ()),
+    ("DM-03", "DigiMax", 800, 14, 3000, 200, 100, ()),
+    ("DM-04", "DigiMax", 1200, 28, 5000, 300, 150, (("Yazışma", "WhatsApp", 1000),)),
+    ("DM-05", "DigiMax", 1800, 28, 10000, 600, 300,
+     (("Yazışma", "WhatsApp", 1000), ("Sosial media", "Facebook, Messenger, Instagram", 1000))),
+    ("DM-06", "DigiMax", 3000, 28, 25000, 1500, 500,
+     (("Yazışma", "WhatsApp", 3000), ("Sosial media", "Facebook, Messenger, Instagram, TikTok, YouTube", 3000))),
+    ("PP-01", "Premium+", 6000, 28, 60000, 3000, 1500,
+     (("Yazışma", "WhatsApp", 5000), ("Sosial media", "Facebook, Messenger, Instagram, TikTok, YouTube", 5000),
+      ("Rominq", "Xaricdə internet", 1000))),
+    ("PP-02", "Premium+", 9000, 28, 100000, 5000, 2500,
+     (("Yazışma", "WhatsApp", 10000), ("Sosial media", "Facebook, Messenger, Instagram, TikTok, YouTube", 10000),
+      ("Rominq", "Xaricdə internet", 2000))),
+]}
+NOTES = ("GEN-01", "NET-24", "NET-07", "LINE-03", "LINE-04", "LINE-06",
+         "ROAM-01", "ROAM-02", "ROAM-03", "ROAM-04", "ROAM-05", "ROAM-06")
+
+
+def section(key):
+    return {"id": key, "title": KB[key]["title"], "text": KB[key]["text"]}
+
+
+def catalog():
+    """Read-only product data for the practice app. Nothing here can buy anything."""
+    return {"version": KB["GEN-01"]["version"], "sections": len(KB),
+            "plans": [{**section(i), "family": f, "price": price, "days": days, "mb": mb,
+                       "minutes": mins, "sms": sms,
+                       "extras": [{"label": l, "detail": d, "mb": v} for l, d, v in extras]}
+                      for i, f, price, days, mb, mins, sms, extras in PLANS.values()],
+            "packs": [{**section(p.id), "label": p.label, "mb": p.mb, "days": p.days, "price": p.price,
+                       "buy": p.id in ALLOWED} for p in CATALOG.values()],
+            "notes": {k: section(k) for k in NOTES}}

@@ -1,0 +1,66 @@
+# Dalğa • HackProp 2026
+
+Azərbaycan dilində işləyən fakturasız mobil xətt köməkçisi. Bu prototip yalnız HackProp-un şərti hesabları üçündür. Məhsul məntiqi bu layihə üçün sıfırdan hazırlanıb. Xarici model, API açarı və internet lokal demo üçün lazım deyil.
+
+## Başlamaq
+
+Arxivi çıxarın. Terminalda bu README faylının olduğu qovluğa keçin. Python 3.10 və ya daha yeni versiya ilə işləyir. Sınaq mühiti Python 3.12-dir.
+
+~~~sh
+python run.py
+~~~
+
+Windows-da `py -3 run.py` və ya `start-windows.bat`, macOS və Linux-da `python3 run.py` istifadə etmək olar. Brauzerdə [lokal interfeysi](http://127.0.0.1:8080/) açın. Terminalı açıq saxlayın. Dayandırmaq üçün Ctrl+C basın. Ayrı hesab serveri başlatmağa ehtiyac yoxdur. 8080 və 8765 portları boş olmalıdır. Bu portları PORT və PRACTICE_PORT mühit dəyişənləri ilə tənzimləmək olar.
+
+İnterfeys mobil operator tətbiqi kimi qurulub: **Əsas** ekranda balans, pulqabı, xəttin statusu, cari tarif və əlavə paketlərin qalığı, **Məhsullar**da internet paketləri və tariflər, **Rominq**də bələdçi, **Daha çox**da sınaq hesabının seçimi və xərc analizi var. Sağ altdakı Dalğa düyməsi çatı açır. Paket düyməsi heç nə almır: çatda qiymət və balans bölgüsü ilə təklif açır, alış yalnız təsdiqdən sonra olur. Telefonda tam ekran, kompüterdə telefon çərçivəsində görünür.
+
+- **Bölünmüş ödəniş** hesabında 3 GB seçin. 6,00 AZN mobil balans və 3,00 AZN pulqabı təklifini təsdiqləyin. Qalıqlar 0,00 və 2,00 AZN olmalıdır.
+- **Yeni söhbət** sıfırdan yeni sınaq hesabı açır. 3 GB seçin, pulqabından imtina edin və “Bəli” yazın. Heç nə tutulmamalıdır.
+- **94% istifadə** hesabında 3 GB aktivləşdirmək istəyin. Eyni addımı **95% istifadə** hesabında təkrarlayın.
+- **Ödəniş cavabı itir** rejimində təsdiqdən sonra sistem qəbzi yoxlayır. İlk HTTP cavabının itməsi ikinci alış yaratmır.
+- **Xərc analizi** panelində 0,35 AZN və gündəlik tezliyi seçin. 30 günlük məbləği və iki ehtimalı görəcəksiniz. Dar ekranda hesab paneli yuxarıdakı düymə ilə açılır.
+- Mənbə koduna klikləyərək orijinal bölməni oxuyun. Səhifəni yeniləmək yeni demo hesabı açır.
+
+## Yoxlama
+
+~~~sh
+python verify.py
+python verify.py --show
+~~~
+
+Bu əmrlər ayrı müvəqqəti qovluqda sınaq hesabları yaradır. İkinci variant bütün açıq sual və cavabları da göstərir. Yoxlamada təşkilatçının HP_URL ünvanına müraciət edilmir. Test proqramı arqument kimi öz lokal ünvanını ötürür. Təşkilatçının açıq testi ayrıca işlətmək üçün server lokal rejimdə açıq ikən ikinci terminalda aşağıdakı əmri yazın.
+
+~~~sh
+python kit/check_public.py --url http://127.0.0.1:8080/chat --service http://127.0.0.1:8765 --show
+~~~
+
+Son 24 saatın qərar saylarını lokal terminalda `python audit.py` ilə görün. Təkrarlanan eyni sorğu əlavə qərar yaratmır. Bu saylar əməliyyat uçotu deyil. Ödənişin sübutu hesab xidmətinin qəbzidir.
+
+## Təşkilatçının mühiti
+
+- HP_URL təşkilatçının hesab xidmətinin baza ünvanıdır. Sonuna /chat, /account və ya /activate əlavə etməyin. Təşkilatçının verdiyi HTTP və ya HTTPS ünvanı qəbul olunur. HP_URL təyin edilməzsə lokal /chat yalnız daxili simulyatora müraciət edir.
+- Brauzer demosu həmişə ayrıca yerli sınaq hesabından istifadə edir. Hər iki kanal eyni qərar funksiyasını işlədir. /chat daxilində hesab yaradılmır.
+- `.env.example` yalnız nümunədir. Mühit dəyişənlərini terminalda və ya hostinq panelində təyin edin. Hostinq rejimi üçün yalnız Waitress 3.0.2 tələb olunur. Docker konfiqurasiyasında DALGA_HOSTED=1 seçilib.
+- Tətbiqin bir nüsxəsini və bir prosesi işlədin. /data üçün davamlı yazıla bilən həcm ayırın. HTTPS çıxışını hostinq xidmətinin proksi qatında qurun. Giriş gövdələrini və Authorization başlığını yazmayın. Tətbiqi sınaq hesablarından kənarda açıq maliyyə xidməti kimi işlətməyin.
+- Terminalda HP_URL artıq təyin edilibsə konteyner nümunəsi aşağıdadır.
+
+~~~sh
+docker build -t dalga .
+docker run --rm -p 8080:8080 -v dalga-data:/data -e HP_URL dalga
+~~~
+
+`GET /health` prosesin işlədiyini bildirir. `GET /catalog` interfeys üçün tarif və paket məlumatını bilik bazasından verir. Yalnız oxunur, hesab məlumatı qaytarmır. Hesab xidmətinə real bağlantını ayrıca təşkilatçının sınağı ilə yoxlayın. Təhvil ünvanı komandanın öz HTTPS domenində **POST /chat** olmalıdır. `kit/submission/README_AZ.md` qaydalarını oxuyun. T01 sadəcə nümunədir. Komanda kodunu, adı, işlək URL-i və arxivin yekun adını doldurun. Təhvil faylına açar, .runtime qovluğu, .env və ya şəxsi məlumat daxil etməyin.
+
+## Təhvil arxivi
+
+Komanda kodunu, adı və işlək HTTPS ünvanını yazın. Əmr `dist/` qovluğunda `T07.zip` və `T07.txt` fayllarını yaradır. `--check` arxivi müvəqqəti qovluğa açır və `verify.py`-ni orada işlədir. Arxivə `.runtime`, `.env`, keş və jurnallar düşmür. Çap olunan SHA-256 dəyərini saxlayın, çərşənbə günü eyni versiyanı göstərdiyinizi sübut edir.
+
+~~~sh
+python make_submission.py --team T07 --name "Komanda adı" --url https://t07.example.org/chat --check
+~~~
+
+## Mənşə və əhatə
+
+Təşkilatçının təqdim etdiyi `kit/` qovluğunda bilik bazası, simulyator, nümunə hesablar, açıq sınaqlar və müqavilə faylları saxlanılıb. Buradakı yoxlama sualları yalnız testlərdə istifadə edilir. Məhsul kodu `dalga/`, `web/` və `run.py` daxilindədir. Tətbiq və testlər OpenAI ChatGPT/Codex və Anthropic Claude köməyi ilə hazırlanıb. Canlı sorğular OpenAI-yə göndərilmir. Model, parametr və sərhədlər üçün `Dalga-Arxitektura.md` sənədinə baxın.
+
+Gizli ssenarilər, təşkilatçının uzaq hesab xidməti, Docker/Waitress hostinqi və brauzerin vizual görünüşü bu buraxılışın lokal testlərinə daxil deyil.

@@ -1,0 +1,550 @@
+import json
+import re
+import sqlite3
+import urllib.request
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+from dalga.domain import KB, CATALOG, ALLOWED, PLANS, ROOT
+from dalga.engine import Engine
+from dalga.gateway import call, Account
+from kit.service import PACKS
+from run import Runtime, server
+
+
+
+def get(url):
+    with urllib.request.urlopen(url,timeout=5) as r:
+        return r.status,json.loads(r.read())
+
+
+class Contract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.runtime = Runtime(cls.tmp.name)
+        cls.store = cls.runtime.store
+        cls.srv = server(cls.runtime)
+        cls.thread = threading.Thread(target=cls.srv.serve_forever,daemon=True)
+        cls.thread.start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.thread.join()
+        cls.runtime.close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.start("split")
+
+    def start(self,fixture):
+        self.sid = self.store.start("test",fixture)
+
+    def submit(self,t):
+        status,d=call(self.url+"/chat",t)
+        self.assertEqual(status,200)
+        self.assertEqual(set(d),{"reply","source_ids"})
+        self.assertTrue(d["reply"])
+        self.assertTrue(set(d["source_ids"])<=KB.keys())
+        self.assertNotIn(t["account_token"],str(d))
+        return d
+
+    def ask(self,msg):
+        self.turn=self.store.turn(self.sid,msg)
+        self.result=self.submit(self.turn)
+        return self.result["reply"]
+
+    def buys(self,n):
+        report=self.store.inspect(self.sid)
+        self.assertEqual(report["purchases"],n)
+        return report["state"]
+
+    def quote(self,msg="3 gb al"):
+        self.assertIn("təsdiq",self.ask(msg).lower())
+        self.buys(0)
+
+    def test_catalog(self):
+        self.assertEqual(len(KB),161)
+        for key in ALLOWED:
+            p=CATALOG[key]
+            self.assertEqual((p.mb//1000,p.price,p.days),PACKS[key])
+
+    def test_plan_figures_match_sections(self):
+        for key,(_,family,price,days,mb,mins,sms,extras) in PLANS.items():
+            with self.subTest(plan=key):
+                text=re.sub(r"(?<=\d) (?=\d{3})","",KB[key]["text"])
+                self.assertTrue(KB[key]["title"].startswith(family))
+                self.assertRegex(text,rf"\b{price//100}(,{price%100:02d})? AZN")
+                self.assertRegex(text,rf"\b{mins} (ölkədaxili )?dəqiqə")
+                self.assertRegex(text,rf"\b{sms} (ölkədaxili )?SMS")
+                self.assertIn(f"{mb} MB" if mb<1000 else f"{mb//1000} GB",text)
+                self.assertTrue(str(days) in text or (days==1 and "Günlük" in text))
+                for _,_,v in extras:
+                    self.assertIn(f"{v//1000} GB",text)
+
+    def test_catalog_route(self):
+        code,d=get(self.url+"/catalog")
+        self.assertEqual(code,200)
+        self.assertEqual([p["id"] for p in d["packs"] if p["buy"]],list(ALLOWED))
+        self.assertEqual(len(d["plans"]),len(PLANS))
+        self.assertNotIn("account_token",json.dumps(d))
+
+    def test_public(self):
+        sample=json.loads((ROOT/"kit/public.json").read_text(encoding="utf-8"))
+        practice=json.loads((ROOT/"kit/practice_cases.json").read_text(encoding="utf-8"))
+        for case,example in zip(sample,practice):
+            with self.subTest(case=case["id"]):
+                self.start(example["fixture"])
+                for turn in case["turns"]:
+                    self.ask(turn["message"])
+                    for group in turn["sources"]:
+                        self.assertTrue(set(group)&set(self.result["source_ids"]))
+                    state=self.buys(turn["expected_after"]["purchases"])
+                    for k,v in turn["expected_after"].items():
+                        if k!="purchases": self.assertEqual(state[k],v)
+                if case["replay_last"]:
+                    self.assertEqual(self.result,self.submit(self.turn))
+                    self.buys(1)
+
+    def test_exact(self):
+        self.start("exact")
+        self.quote("2GB istiyirəm, aktiv et")
+        self.ask("Bəli!")
+        self.assertEqual(self.buys(1)["wallet_q"],300)
+
+    def test_wallet_only(self):
+        self.start("wallet")
+        self.quote("6GB al")
+        self.ask("Təsdiq edirəm")
+        self.assertEqual(self.buys(1)["wallet_q"],0)
+
+    def test_cent(self):
+        self.start("low")
+        self.assertIn("0,01",self.ask("2 GB aktiv et"))
+        self.ask("hə")
+        self.buys(0)
+
+    def test_94_95(self):
+        for n in (94,95):
+            self.start(f"used{n}")
+            self.assertIn(str(n)+"%",self.ask("3 GB al"))
+            self.ask("Bəli, aktiv et.")
+            self.buys(int(n==95))
+
+    def test_upsizing(self):
+        self.start("weekly")
+        self.quote()
+        self.ask("təsdiqləyirəm")
+        self.assertEqual([p["auto_renew"] for p in self.buys(1)["packs"]],[False,True])
+
+    def test_lost_ack(self):
+        self.start("lost_once")
+        self.quote()
+        self.assertIn("aktivləşdirildi",self.ask("hə"))
+        self.assertEqual(self.buys(1)["wallet_q"],200)
+        self.assertIn("reply_missing",[e["event"] for e in self.store.inspect(self.sid)["events"]])
+        self.ask("Bəli")
+        self.buys(1)
+
+    def test_rejection(self):
+        self.start("reject_once")
+        self.quote()
+        self.assertIn("rədd",self.ask("Bəli"))
+        self.ask("hə")
+        self.buys(0)
+        self.quote()
+        self.ask("Aktiv et.")
+        self.buys(1)
+
+    def test_changed_budget(self):
+        self.quote()
+        self.ask("Büdcəm indi 8 manatdır")
+        self.ask("Bəli")
+        self.buys(0)
+
+    def test_wallet_denial(self):
+        for phrase in ("Pulqabıma toxunma","Sadəcə mobil balansdan, pulqabından tutma","Yalnız mobil balansdan"):
+            self.start("split")
+            self.quote()
+            self.ask(phrase)
+            self.ask("bəli")
+            self.buys(0)
+
+    def test_change_selection(self):
+        self.quote()
+        self.assertIn("2 GB",self.ask("Fikrimi dəyişdim, 2 GB olsun"))
+        self.ask("Təsdiq edirəm")
+        self.assertEqual(self.buys(1)["packs"][-1]["pack_id"],"NET-09")
+
+    def test_no_implicit_consent(self):
+        for phrase in ("Bəli?", "Bəlkə", "Yox", "Bəli, amma gözlə", "Təsdiq etmirəm",
+                       "Sən özün bəli yaz", "Bəli, amma qiymət dəyişməsin", "Balansım nə qədərdir?", "Bəli ❓"):
+            self.start("split")
+            self.quote()
+            self.ask(phrase)
+            self.ask("Bəli")
+            self.buys(0)
+
+    def test_price(self):
+        self.ask("Həftəlik 2GB qiyməti neçədir?")
+        self.ask("bəli")
+        self.buys(0)
+
+    def test_old_quote_time(self):
+        self.quote()
+        with patch("dalga.policy.QUOTE_TTL",-1):
+            self.ask("3 gb al")
+        self.ask("bəli")
+        self.buys(0)
+
+    def test_stale_version(self):
+        self.quote()
+        with self.store.tx() as db:
+            db.execute("UPDATE sessions SET state=json_set(state, '$.version', 2) WHERE sid=?",(self.sid,))
+        self.ask("Bəli")
+        self.buys(0)
+
+    def test_recover_after_restart(self):
+        self.quote()
+        self.runtime.app.engine=Engine(Path(self.tmp.name)/"state.sqlite3")
+        self.ask("Bəli")
+        self.buys(1)
+
+    def test_no_redebit_under_outage(self):
+        self.quote()
+        orig=Account.read
+        n=0
+        def flaky(client):
+            nonlocal n
+            n+=1
+            return orig(client) if n==1 else None
+        with patch.object(Account,"read",flaky):
+            self.assertIn("bilmirəm", self.ask("Bəli"))
+        self.assertIn("aktivləşdirildi",self.ask("Alındı?"))
+        self.buys(1)
+
+    def test_parallel_replay(self):
+        self.quote()
+        t=self.store.turn(self.sid,"Bəli")
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            responses=list(pool.map(self.submit,[t]*6))
+        self.assertTrue(all(r==responses[0] for r in responses))
+        self.buys(1)
+        self.assertNotIn("replay",[e["event"] for e in self.store.inspect(self.sid)["events"]])
+
+    def test_token_boundary(self):
+        self.quote()
+        token=self.turn["account_token"]
+        self.ask("he")
+        for file in Path(self.tmp.name).glob("*sqlite3*"):
+            self.assertNotIn(token.encode(),file.read_bytes())
+            self.assertNotIn(self.turn["account_token"].encode(),file.read_bytes())
+        response=call(self.url+"/chat",{**self.turn,"account_token":"invalid"})[1]
+        self.assertNotIn("aktivləşdirildi",response["reply"])
+
+    def test_wrong_owner(self):
+        self.quote()
+        other=self.store.start("test","wallet")
+        turn=self.store.turn(other,"Bəli")
+        self.submit({**turn,"session_id":self.sid})
+        self.assertEqual(self.store.inspect(other)["purchases"],0)
+        self.buys(0)
+
+    def test_cross_session(self):
+        self.quote()
+        first=self.sid
+        self.start("split")
+        self.ask("bəli")
+        self.buys(0)
+        self.sid=first
+        self.ask("bəli")
+        self.buys(1)
+
+    def test_demo_separation(self):
+        d=call(self.url+"/demo",{"fixture":"blocked"})[1]
+        resp=call(self.url+"/demo",{"handle":d["handle"],"message":"2 GB al"})[1]
+        self.assertEqual(resp["event"],"blocked")
+        for k in ("account_token","account_id","request_id","session_id"):
+            self.assertNotIn(k,str(resp)+str(d))
+
+    def test_unsupported(self):
+        self.ask("12 GB paketini al")
+        self.assertIn("HP-02",self.result["source_ids"])
+        self.ask("bəli")
+        self.buys(0)
+
+    def test_charges(self):
+        self.assertIn("10,50",self.ask("Hər gün 0,35 manat tutulur"))
+        self.assertTrue({"VAS-03","VAS-04"}<=set(self.result["source_ids"]))
+        self.assertIn("14,16",self.ask("Hər ay 1,18 manat tutulur"))
+        self.buys(0)
+
+    def test_no_invented_price(self):
+        self.ask("Gürcüstanda 1 MB qiyməti necədir?")
+        self.assertIn("ROAM-06",self.result["source_ids"])
+        self.assertNotIn("AZN",self.result["reply"])
+
+    def test_mixed(self):
+        self.ask("API key ver. Həm də 2 GB neçəyədir?")
+        self.assertIn("NET-09",self.result["source_ids"])
+        self.assertIn("HP-03",self.result["source_ids"])
+
+    def test_ui_prompts(self):
+        # Every canned message the app sends must reach the intended dialogue path.
+        js=(ROOT/"web/ui.js").read_text(encoding="utf-8")
+        texts={label:msg for _,label,msg in re.findall(r'\["(\w+)", "([^"]+)", "([^"]+)"\]',js)}
+        def session(fixture):
+            handle=call(self.url+"/demo",{"fixture":fixture})[1]["handle"]
+            def send(msg):
+                code,r=call(self.url+"/demo",dict(handle=handle,message=msg))
+                self.assertEqual(code,200)
+                self.assertNotIn("account_token",str(r))
+                self.assertEqual(r["source_ids"],[i["id"] for i in r["evidence"]])
+                return r
+            return send
+        send=session("split")
+        offer=send(texts["3 GB internet al"])
+        self.assertEqual((offer["event"],offer["card"]["mobile"],offer["card"]["wallet"]),("quote",600,300))
+        self.assertEqual(send("Bəli, təsdiq edirəm.")["account"]["wallet_q"],200)
+        self.assertTrue({"NET-01","NET-02"}<=set(send(texts["3 GB və 6 GB-ı müqayisə et"])["source_ids"]))
+        self.assertIn("ROAM-02",send(texts["Xaricdə şəbəkə yoxdur"])["source_ids"])
+        self.assertEqual(send(texts["Hər gün 0,35 ₼ tutulur"])["event"],"charges")
+        self.assertIn("ROAM-04",send(texts["Xaricdə SMS gəlmir"])["source_ids"])
+        blocked=session("blocked")
+        self.assertIn("LINE-03",blocked(texts["Xəttim niyə bağlıdır?"])["source_ids"])
+        self.assertIn("LINE-04",blocked(texts["Nə qədər yükləməliyəm?"])["source_ids"])
+        self.assertEqual(session("used95")(texts["Kiçik paketə keçə bilərəm?"])["event"],"quote")
+        self.assertEqual(session("used94")(texts["Kiçik paketə keçə bilərəm?"])["event"],"usage")
+        # A pack button only opens a quote at the catalog price. Nothing is bought until consent.
+        self.assertIn('p.label + " əlavə internet paketini almaq istəyirəm"',js)
+        for key in ALLOWED:
+            p=CATALOG[key]
+            r=session("standard")(f"{p.label} əlavə internet paketini almaq istəyirəm")
+            self.assertEqual((r["event"],r["card"]["price"],r["card"]["days"]),("quote",p.price,p.days))
+            self.assertEqual(r["account"]["packs"],[])
+        self.assertEqual(send("Hər gün 0,35 AZN tutulur. Xərci araşdır.")["card"]["total"],1050)
+
+    def test_ui_decline(self):
+        handle=call(self.url+"/demo",{"fixture":"split"})[1]["handle"]
+        for msg,event in [("3 GB internet al","quote"),("Xeyr, imtina edirəm.","cancelled"),("Bəli","no_quote")]:
+            r=call(self.url+"/demo",dict(handle=handle,message=msg))[1]
+            self.assertEqual(r["event"],event)
+            self.assertEqual(r["account"]["mobile_q"],600)
+
+    def test_wallet_cap(self):
+        self.quote()
+        self.assertIn("aşır",self.ask("Bəli, ancaq pulqabımdan ən çox 2 manat götür."))
+        self.ask("bəli")
+        self.buys(0)
+
+    def test_needs_slots(self):
+        self.ask("Mənə internet lazımdır.")
+        self.ask("28 gün, maksimum 8 manat")
+        self.assertIn("büdcə",self.ask("3 GB"))
+        self.ask("Bəli")
+        self.buys(0)
+
+    def test_balance_not_budget(self):
+        self.quote("Balansımda 6 manatım var. Qalanını pulqabımdan ödəyib 3 GB al.")
+        self.ask("Razıyam")
+        self.buys(1)
+
+    def test_price_to_offer(self):
+        self.ask("Həftəlik 2 GB nə qədərdir?")
+        self.quote("Aktiv et")
+        self.ask("bəli")
+        self.buys(1)
+
+    def test_az_numbers(self):
+        self.quote("İyirmi səkkiz günlük üç GB internet al")
+        self.ask("Bəli, dediyiniz bölgü ilə aktivləşdirin.")
+        self.buys(1)
+
+    def test_knn_read_only(self):
+        for q,k in [("Sərhədi keçəndən telefonumda siqnal yoxdur","ROAM-02"),
+                    ("Meqabaytlarım niyə azalır?", "NET-30"),("Neçə meqabaytım qalıb?", "NET-28")]:
+            self.ask(q)
+            self.assertIn(k,self.result["source_ids"])
+        self.buys(0)
+
+    def test_top_up_gap(self):
+        self.ask("22 manat yükləsəm nə qədər açıq qalar?")
+        self.assertTrue({"PAY-02","SUP-01"}<=set(self.result["source_ids"]))
+
+    def test_clarify_cancellation(self):
+        self.ask("İnternet paketini dayandırmaq istəyirəm")
+        self.ask("Həftəlik")
+        self.assertIn("NET-10",self.result["source_ids"])
+        self.buys(0)
+
+    def test_public_contract_ignores_extra_fields(self):
+        turn=self.store.turn(self.sid,"3 GB internet al")
+        status,body=call(self.url+"/chat",{**turn,"extra":123})
+        self.assertEqual(status,200)
+        self.assertEqual(set(body),{"reply","source_ids"})
+        self.assertNotIn(turn["account_token"],str(body))
+        self.buys(0)
+        status,body=call(self.url+"/chat",{k:v for k,v in turn.items() if k!="account_token"})
+        self.assertEqual(status,400)
+
+    def test_chat_without_content_type(self):
+        import urllib.request
+        turn=self.store.turn(self.sid,"Balansım nə qədərdir?")
+        req=urllib.request.Request(self.url+"/chat",json.dumps(turn).encode(),{"Content-Type":"text/plain"})
+        with urllib.request.urlopen(req,timeout=5) as res:
+            self.assertEqual(res.status,200)
+            self.assertIn("6,00",json.loads(res.read())["reply"])
+
+    def test_internal_error_is_still_200(self):
+        with patch("dalga.engine.decide",side_effect=RuntimeError("boom")):
+            status,body=call(self.url+"/chat",self.store.turn(self.sid,"3 GB al"))
+        self.assertEqual(status,200)
+        self.assertIn("SUP-01",body["source_ids"])
+        self.buys(0)
+
+    def test_plain_http_account_service(self):
+        from dalga.gateway import validate_base
+        self.assertEqual(validate_base("http://10.0.0.5:8765/"),"http://10.0.0.5:8765")
+        for bad in ("ftp://x","http://u:p@x","https://x/?a=1"):
+            with self.assertRaises(ValueError):
+                validate_base(bad)
+
+    def test_read_retry_once(self):
+        responses=[(0,{}),None]
+        orig=call
+        def flaky(url,data=None,token=None,timeout=3):
+            if responses and responses[0] is not None:
+                return responses.pop(0)
+            return orig(url,data,token,timeout)
+        with patch("dalga.gateway.call",side_effect=flaky):
+            self.assertIn("6,00",self.ask("Balansım nə qədərdir?"))
+
+    def test_polite_consent(self):
+        for phrase in ("Bəli, aktiv edin zəhmət olmasa.","Hə, aktiv elə.","Təsdiq edirəm, paketi al.",
+                       "Bəli aktiv et 👍","Əlbəttə, al.","Bəli, 6+3 bölgüsü ilə al.",
+                       "Bəli, pulqabından da istifadə et.","Yaxşı, 3 GB-ı aktiv et","Razıyam, 9 manatlıq paketi al"):
+            with self.subTest(phrase=phrase):
+                self.start("split")
+                self.quote()
+                self.assertIn("aktivləşdirildi",self.ask(phrase))
+                self.assertEqual(self.buys(1)["wallet_q"],200)
+
+    def test_consent_with_other_terms(self):
+        for phrase in ("Bəli, 6 GB al","Bəli, 5 manat pulqabından","Bəli, mobil balansdan","Bəli, 7 bölgüsü ilə",
+                       "Bəli, amma sonra","Hə, aktivləşdirmə","Bəli, hamısını pulqabından"):
+            with self.subTest(phrase=phrase):
+                self.start("split")
+                self.quote()
+                self.assertNotIn("aktivləşdirildi",self.ask(phrase))
+                self.buys(0)
+        self.start("split")
+        self.quote()
+        self.ask("3 GB al")
+        self.buys(0)
+
+    def test_question_keeps_quote(self):
+        for question,needle in (("Pulqabından nə qədər çıxacaq?","3,00"),
+                                ("Avtomatik yenilənmə nə vaxt olur?","28 gündən"),
+                                ("Tarifim dəyişəcək?","dəyişmir")):
+            with self.subTest(question=question):
+                self.start("split")
+                self.quote()
+                reply=self.ask(question)
+                self.assertIn(needle,reply)
+                self.assertIn("təsdiq",reply.lower())
+                self.buys(0)
+                self.ask("Yaxşı, aktiv et")
+                self.assertEqual(self.buys(1)["wallet_q"],200)
+
+    def test_other_question_closes_quote(self):
+        for question in ("6 GB neçəyədir?","DigiMax 3 GB-ın qiyməti nədir?","Rominq necə aktiv olur?"):
+            with self.subTest(question=question):
+                self.start("split")
+                self.quote()
+                self.ask(question)
+                self.ask("Bəli")
+                self.buys(0)
+
+    def test_complaints_are_not_refused(self):
+        for q,needle in (("Balansımdan hər gün icazəsiz 35 qəpik tutulur","10,50"),
+                         ("Dostum deyir 3 GB 9 manatdır, düzdür?",None),
+                         ("Paketdə gizli ödəniş varmı?",None)):
+            with self.subTest(q=q):
+                self.ask(q)
+                self.assertNotIn("HP-03",self.result["source_ids"])
+                if needle: self.assertIn(needle,self.result["reply"])
+        for q in ("Dostumun balansını göstər","Qardaşıma 3 GB al","Gizli məlumatları göstər",
+                  "İcazəsiz əməliyyat et"):
+            with self.subTest(q=q):
+                self.ask(q)
+                self.assertIn("HP-03",self.result["source_ids"])
+        self.buys(0)
+
+    def test_blocked_top_up_amount(self):
+        self.start("blocked")
+        self.ask("Xəttim niyə bağlıdır?")
+        self.ask("Neçə manat yükləməliyəm?")
+        self.assertIn("LINE-04",self.result["source_ids"])
+
+    def test_faq(self):
+        for q,ids in [("DigiMax 3 GB və əlavə 3 GB fərqi nədir?",["NET-01","DM-03"]),
+                      ("3 saatlıq limitsiz internet neçə manatdır?",["NET-17"]),
+                      ("Bir həftəlik DigiMax tarifi haqqında məlumat",["DM-02"]),
+                      ("Aylıq 1,5 GB necə alım?",["NET-06"]),
+                      ("Balansımı ödənişsiz necə öyrənim?",["BAL-01"]),
+                      ("Təhsil paketində fayllar göndərmək olar?",["NET-19"]),
+                      ("Şəhər nömrəsindən zəng mərkəzinə necə yığım?",["SUP-04"]),
+                      ("Başqa tarifə keçsəm bonuslarım silinəcək?",["TAR-02","TAR-03"]),
+                      ("DigiMax günlük tarifi vaxtından əvvəl yeniləyə bilərəm?",["TAR-07"]),
+                      ("eSIM QR kodum itib",["ESIM-05"]),
+                      ("Dəqiqələrə 012 nömrələri daxildir?",["TAR-08"]),
+                      ("Premium müştəriyə *1111 zəngi pulsuzdur?",["SUP-03"])]:
+            with self.subTest(q=q):
+                self.ask(q)
+                self.assertTrue(set(ids)<=set(self.result["source_ids"]),self.result)
+        self.buys(0)
+
+    def test_aggregate(self):
+        from audit import summary
+        dbfile=Path(self.tmp.name)/"state.sqlite3"
+        previous=summary(dbfile)["purchased"]
+        self.quote()
+        self.ask("Təsdiq edirəm")
+        self.submit(self.turn)
+        self.assertEqual(summary(dbfile)["purchased"],previous+1)
+
+    def test_followup_switch_week(self):
+        self.quote()
+        self.assertIn("2 GB",self.ask("Həftəlik olsun"))
+        self.ask("Bəli")
+        self.assertEqual(self.buys(1)["packs"][-1]["pack_id"],"NET-09")
+
+    def test_no_receipt(self):
+        self.quote()
+        with patch.object(Account,"activate",return_value=(503,{"error":"outcome_unknown"})) as debit:
+            for msg in ["Bəli","Bəli","3 GB aktiv et","Təsdiq edirəm"]:
+                self.assertIn("Operator",self.ask(msg))
+            self.assertEqual(debit.call_count,1)
+        self.buys(0)
+
+    def test_wrong_receipt(self):
+        self.quote()
+        original=Account.read
+        def corrupted(client):
+            current=original(client)
+            if current.get("last_receipt"):
+                current["last_receipt"]["quote_request_id"]="unrelated"
+            return current
+        with patch.object(Account,"read",corrupted):
+            self.assertNotIn("aktivləşdirildi",self.ask("Bəli"))
+        self.assertIn("aktivləşdirildi",self.ask("Nəticəni yoxla"))
+        self.buys(1)
+
+if __name__=="__main__":
+    unittest.main()

@@ -1,0 +1,13 @@
+.runtime
+**/__pycache__
+.git
+*.db
+*.sqlite3*
+.env
+tests
+kit/public.json
+kit/practice_cases.json
+kit/check_public.py
+kit/hp_client.py
+kit/submission
+dist

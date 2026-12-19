@@ -1,0 +1,2 @@
+# Only for DALGA_HOSTED=1. Local demo and tests use Python 3.10+ stdlib.
+waitress==3.0.2

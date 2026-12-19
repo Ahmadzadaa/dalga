@@ -1,0 +1,234 @@
+"""Read-only service paths. Rules select sections, never compose unchecked numbers."""
+import re
+from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk
+from .retrieval import INDEX
+from .charges import explain
+
+def support(t, a, state, intent):
+    def has(pattern):
+        return re.search(pattern, t) is not None
+
+    if has(r"pulqab|wallet|cuzdan") and has("novbeti|gelecek|yenilen|hemişe|her defe"):
+        return excerpts("HP-05")
+    if has("balans oyunu|sms balans oyunu|sms balans oyun"):
+        return excerpts("VAS-08" if has("sms") else "VAS-04")
+    if has("pul cixir|pul silinir|pul tutulur") and not amount(t) and not has("rominq|xaric|paket|tarif"):
+        return Answer("Hər dəfə nə qədər və hansı tezliklə tutulur? Məsələn, hər gün 25 qəpik. "
+                      "Abunəliyi təkcə məbləğə görə təsdiqləmək olmur.",[],"clarify")
+    if (has(r"xerci ara|xerc anal|tutulur|tutulub|pul (?:cix|ged|tut)|silinir|cixilir|cixir|kesilir")
+            and (has(r"her gun|her ay|gundelik|gunluk|gunde|ayliq|ayda|abune|xerci ara|xerc anal") or amount(t) is not None)
+            and not has("yenilen|paket|tarif")):
+        return explain(t)
+    if has(r"(?:alinmadi|komek etmedi|duzelmedi|problem qal|yen[eə] de olmur|hele de olmur|hell olmadi|islemir hele)"):
+        if state.get("topic") == "roam":
+            return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
+        return helpdesk(state.get("issue","Mobil xidmətlə bağlı problemim davam edir. Xahiş edirəm, yoxlayın."))
+    if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztelecom|optik internet|fiber|sim karti\w* it"):
+        if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
+            return excerpts("PAY-07")
+        if has("esim|e sim"):
+            if has("asan imza"):
+                return excerpts("ESIM-10" if has("blok|puk|pin") else "ESIM-09")
+            if has("qr") and has("itir|itib|bitib|yoxdur|tapmir"):
+                return excerpts("ESIM-05","ESIM-06")
+            if has("qr|skan|telefonu deyis|yeni telefon|basqa telefon"):
+                return excerpts("ESIM-04")
+            if has("silin|ogurla|itib"):
+                return excerpts("ESIM-07")
+            if has("fiziki.*qay|fiziki karta|fiziki sim[e ]"):
+                return excerpts("ESIM-08")
+            if has("qiymet|odenis|neceye|pulsuz|dublikat"):
+                return excerpts("ESIM-06")
+            if has("ios|android|iphone|qurasdir"):
+                return excerpts("ESIM-03")
+            return excerpts("ESIM-01" if has("uygun|destek|eid") else "ESIM-02")
+        prefix = ("YAN-" if has("yandex") else "KIN-" if has("kinon") else "FIB-" if
+                  has("aztelecom|optik internet|fiber") else "ID-" if has("asan imza") else "SIM-")
+        return retrieved(t, (prefix,))
+    if has(r"prefiks|^0(?:50|51|10) |nomre dasin"):
+        return excerpts("GEN-04")
+    if has(r"tarifdaxili|eyni tarif|sebekedaxili deqiqe"):
+        return excerpts("GEN-03")
+    if has(r"olkedaxili|012|qisa nomre|ulduzla|deqiqe.*(?:seher|beynelxalq)"):
+        return excerpts("TAR-08")
+    if has("tehsil|teams"):
+        if has("dayandir|legv|sondur|stop"):
+            return excerpts("NET-22")
+        ids = ["NET-19"]
+        if not has("ayliq|30 gun|100 gb"):
+            ids.append("NET-20")
+        if not has("gunluk|24 saat|10 gb"):
+            ids.append("NET-21")
+        return excerpts(*ids)
+    if has("heftesonu|hefte sonu|senbe.*bazar") and has("limitsiz|internet"):
+        return excerpts("NET-23")
+    if has("saatliq|saatlik|limitsiz|suret limiti|saat internet"):
+        if has("birge|birlikde|iki |eyni anda|paralel|28 gun|yanasi|ustune"):
+            return excerpts("NET-18")
+        if has(r"\b3 saat|uc saat"):
+            return excerpts("NET-17")
+        if has(r"\b1 saat|bir saat"):
+            return excerpts("NET-16")
+        if has("gunluk") and not has("limitsiz"):
+            return excerpts("NET-14")
+        if has("28 gun"):
+            return excerpts("NET-08")
+        return excerpts("NET-16","NET-17")
+    if has(r"supersen|super sen|genc ol|gencsim|gence sim|azercellim\b|bolge\b|sade 8|istesen\b|kohne tarif"):
+        ids = ["OLD-01"]
+        if has("super"):
+            ids.append("OLD-03" if has(r"\b(?:11|22|32) *gb") else "OLD-02")
+        elif has("genc ol"): ids.append("OLD-06")
+        elif has("istesen|sade"): ids.append("OLD-05")
+        elif has("azercellim|bolge|gencsim"): ids.append("OLD-07")
+        return excerpts(*ids)
+    if has("endirim|kampaniya"):
+        return excerpts("NET-31" if has("internet|paket") else "TAR-04")
+    if has(r"balans.*(?:yukle|artir)|yukle|odenis kart|danisiq kart|100[13]\b|kart.*(?:seriya|kod)|kosk|odenis.*otur|odenis.*eks olun|odenis etdim|pul vur|pul at|manat vur|azn vur|kontur yukle"):
+        if a["line_status"]!="active" and has("nece|ne qeder|minimum|en azi|kifayet|lazim") and not has("rominq|xaric"):
+            return excerpts("LINE-04",lead="Xəttiniz birtərəfli bağlıdır.")
+        if has("seriya|1003|istifade olun"):
+            return excerpts("BAL-05")
+        if has("sehv|blok|cehd|uc defe|3 defe"):
+            return excerpts("PAY-06")
+        if has("rominq|xaric"):
+            return excerpts("PAY-05")
+        if has("nece gun|muddet|gun ac|aktiv qal|nece vaxt|aktiv ol|gun isley|ne qeder aciq"):
+            nums = re.findall(r"\b(\d{1,4})\w* *(?:manat|azn)",t)
+            if has("kohn|evvel|qalmis|balans.*var|balans.*idi|ustune") and len(nums)>1:
+                return excerpts("LINE-01","GEN-05","LINE-02")
+            if nums:
+                q = int(nums[-1])
+                if q < 1: return excerpts("PAY-03")
+                if 20 <= q < 25:
+                    return helpdesk("20–24,99 AZN yükləmənin aktivlik müddətini öyrənmək istəyirəm.",
+                                    "Bu məbləğ aralığının müddəti mənbədə göstərilmir.",["PAY-02"])
+                days = next(d for border,d in [(2,1),(3,2),(5,3),(10,5),(20,10),(50,25),(10000,50)] if q<border)
+                return Answer(f"Tarif yenilənmirsə, bu yükləmə {days} gün aktivlik verir. Müddət son yükləmədən "
+                              "hesablanır. Tarif də yenilənərsə, daha uzun müddət əsas götürülür.",
+                              ["PAY-01" if q<20 else "PAY-02","LINE-01","LINE-02"])
+            return excerpts("PAY-01","PAY-02")
+        if has("yukledim|yuklemisem|kosk|catma|gorsen|otur|eks olun|minimum|en azi|elektron|onlayn|odenis etdim|gelme"):
+            state["issue"] = "Ödənişdən sonra balansım yenilənməyib. Yoxlamağınızı xahiş edirəm."
+            return excerpts("PAY-03","SUP-01")
+        return excerpts("PAY-04","HP-01")
+    if intent=="network" or has(r"rominq|rouminq|roming|roaming|xaric|sefer|turkiye|gurcustan|dubay|almanya|iran\b|rusiya|avropa|italiya|basqa olke|olkede|xaricde|terefdas operator") or (
+        state.get("topic")=="roam" and has(r"\bmb\b|sebeke|sms|burada|el ile|qiymet|bes orada|operatoru")):
+        state["topic"]="roam"
+        state["issue"]="Xaricdəyəm, xəttin rominq statusunu və şəbəkə bağlantısını yoxlayın."
+        status = "Hesabda rominq " + ("aktivdir." if a["roaming_active"] else "deaktivdir.")
+        if has("balans"):
+            return excerpts("BAL-04","BAL-02")
+        if has("1005|status.*oyren|status.*yoxla|sms.*status"):
+            return excerpts("BAL-03",lead=status)
+        if has("sms|mesaj") and has("gelm|daxil olm|almir|qebul|catmi"):
+            return excerpts("ROAM-04",lead=status)
+        if has("fon |arxa plan|istifade etmir|elave xerc|pul cix|pul tutul|data roam"):
+            return excerpts("ROAM-05")
+        if has("mb|qiymet|neceye|ne qeder|nece manat|xerc|tarif|siyahi|hansi operator|partnyor|deyeri"):
+            return helpdesk("Fakturasız xətt üçün səfər ölkəsində rominq qiymətlərini və uyğun operatorları bildirin.",
+                            "Ölkələr üzrə qiymət cədvəli və tərəfdaşların tam siyahısı bazada yoxdur. "
+                            "Azercell-in rominq səhifəsində fakturasız xətti seçin.",["ROAM-06"])
+        if has("el ile.*(?:olm|etdi|secd)|manual.*olm"):
+            return excerpts("ROAM-03",lead=status)
+        if intent=="network" or has("sebeke|qosul|islemi|tutm|elaqe|yoxdu|tapmir|siqnal|cekmi"):
+            steps = status + (" Əvvəlcə Azercell tətbiqindən rominqi aktivləşdirin." if not a["roaming_active"] else "")
+            steps += (" Şəbəkə seçimini əl rejiminə keçirin və tərəfdaş operatoru seçin. Problem qalarsa, "
+                      "SIM kartı başqa telefonda yoxlayın və onlayn dəstəyə “Operator” yazın.")
+            return Answer(steps, (["ROAM-01"] if not a["roaming_active"] else [])+["ROAM-02","ROAM-03"])
+        return excerpts("ROAM-01",lead=status)
+    if has("1111|zeng merkezi|telefon merkezi|elaqe merkezi|zeng.*operator|operator.*zeng|call center|qaynar xett"):
+        if has("seher|stasionar"): return excerpts("SUP-04")
+        return excerpts("SUP-02","SUP-03")
+    if has("e poct|email|mail|yazili muraciet"):
+        return excerpts("SUP-05")
+    if has("inzibati|ofis.*unvan|bas ofis"):
+        return excerpts("SUP-06")
+    if intent=="human" or has("operator|canli.*destek|must[eə]ri xidmet|destek|sikayet|insanla|numayende|elaqe saxla"):
+        return helpdesk(state.get("issue","Fakturasız xəttimlə bağlı yardım istəyirəm."),
+                        "Buradan canlı bağlantı qura bilmirəm. Onlayn dəstək 24 saat işləyir.")
+    if has("1005|tarif.*rominq.*status"):
+        return excerpts("BAL-03")
+    if has(r"^balans[ia]m[i]? (?:yoxla|de|goster)$"):
+        return Answer(balances(a),[],"balance")
+    if has("2112|111 1 7|balans.*(?:oyren|sorgu|yoxla|pulsuz|kodu|nece bax|sms|dil|yadda)|pulsuz.*balans"):
+        if has("dil|ingilis|rusca"): return excerpts("BAL-06")
+        if has("yadda|saxla"): return excerpts("BAL-07")
+        return excerpts("BAL-01","BAL-02")
+    if (intent=="status" or has("birt[eə]r[eə]f|xett.*(?:bagl|acim|acil|status|berpa|deaktiv)|nomre.*(?:bagl|acil|deaktiv)|90 gun")) and not has("paket.*yenilen"):
+        if has("90 gun|deaktiv|nece gun|odenis etme|yuklemesem"): return excerpts("LINE-05")
+        line = "Xəttiniz " + ("açıqdır." if a["line_status"]=="active" else "birtərəfli bağlıdır.")
+        if has("status|harada|hardan"): return excerpts("LINE-06",lead=line)
+        return excerpts("LINE-03","LINE-04",lead=line)
+    if has("tarif.*(?:oyren|nece bax|haradan|nece yoxla)"):
+        return excerpts("TAR-09")
+    if has("deqiqe.*(?:internet|gb).*cevir|internet.*deqiqe.*cevir|tarifsiz"):
+        return excerpts("TAR-01")
+    if has("paket") and has("kecsem|yenisini alsam|ikinci paket|paket alsam") and has("qal|kohne|evvelki"):
+        return Answer("Əvvəlki əlavə paket öz müddətinin sonunadək qalır. Avtomatik yenilənmə sonuncu "
+                      "alınmış paketə keçir.",["NET-25"])
+    if has("tarif|digimax|premium") and not has("deyismeden|deyisme|deyismesin|toxunma|saxla|deyismey|qalsin"):
+        if has("bonus.*(?:qal|sil|itir)|deyis.*(?:qal|kec|bonus|paket|sil|pul)|kecid.*(?:haqq|pulsuz)|kecsem|kecende"):
+            return excerpts("TAR-02","TAR-03")
+        if has("yenile|yenilen"):
+            if has("dayandir|legv|sondur|yenilenme[szy]"): return excerpts("GEN-02")
+            if has("evvel|el ile|tez|indi|gunde|vaxtindan|qabaq|sifirla"):
+                return excerpts("TAR-06","TAR-07")
+            return excerpts("TAR-05","LINE-02")
+        if has("aktivlesmi|alinmir|kecmir|qosulmur"): return excerpts("TAR-10")
+    if has("aktivlesme.*sms|tesdiq.*sms|sms gelme|sms.*gozle"):
+        return excerpts("NET-27")
+    if intent=="spend" or has("tez bit|tez qurtar|cox serf|suret[ll]e bit|internetim.*hara"):
+        return excerpts("NET-30")
+    if has("bitse|muddetden evvel bit|hecm.*bit|trafik.*bit|paketsiz") and not has("yenilen"):
+        return excerpts("NET-08")
+    if has("necesi yenilen|hansi yenilen|sonuncu|iki paket|bir nece paket|birden cox paket|ikisi.*yenilen"):
+        return excerpts("NET-25")
+    if has("95 |kicik paket|kicik hecm|daha boyuk|asagi paket|eyni gun") and not has(r"\d *gb|aktiv|sifaris|\bal\b"):
+        last = a["packs"][-1] if a["packs"] else None
+        return excerpts("NET-24",lead=(f"Son paketinizin {last['used_pct']}%-i istifadə edilib." if last else ""))
+    if has("qalig.*kec|novbeti.*kec|istifade olunmamis|pul catmasa|vesait catmasa|yenilen.*(?:pul|vesait|balans|catm)|balans.*yenilen|yenilenmir"):
+        return excerpts("NET-26")
+    if has(r"yenilemek istem|yenilenme\w* (?:dayan|bagla|legv|sondur|deaktiv|saxla)|yenilenmesin|ozu.*yenilenme|"
+           r"qalan.*itir|qalig.*(?:qoru|saxla)|legv.*qali|paket\w* (?:derhal |tam |indi )?(?:legv|dayandir|sondur)|"
+           r"butun.*legv|stop hefte|stop gun|avtomatik.*istem|deaktiv et|yenileme\b|100 0\b|100 00\b"):
+        if has("butun|hamisi|100 0 "):
+            return excerpts("NET-29","HP-01")
+        last = a["packs"][-1] if a["packs"] else {}
+        lead = "Buradan ləğv əməliyyatı aparılmır."
+        if has("yenilenmesin|avtomatik.*istem") and has(r"\bal\b|sifaris et|aktiv et"):
+            return Answer("Burada aktivləşdirilən paketlər avtomatik yenilənir. Bu şərtlə alış etmədim. "
+                          "Yenilənməni ayrıca dayandırmaq olar.",["HP-02","GEN-02","NET-01","NET-02","NET-09"])
+        if has("gunluk|350|1d5") and not has("28 gun|7 gun"): return excerpts("NET-14","NET-15","HP-01",lead=lead)
+        if has("hefte|2 gb|2gb") or (last.get("pack_id")=="NET-09" and not has("28 gun|ayliq")):
+            return Answer("Həftəlik paketin qalığını qorumaq üçün *100*00# yığın və ya 2525-ə “2000-” göndərin. "
+                          "Yenilənmə dayanır, qalıq 7 günlük müddət bitənədək qalır. “Stop hefte” göndərsəniz, "
+                          "paket və qalıq dərhal silinir. Dəyişiklik etmədim.",["NET-10","NET-11","HP-01"])
+        if has("28 gun|ayliq|3 gb|6 gb") or last:
+            return Answer("28 günlük paketin qalığını qorumaq üçün *100*00# yığın və ya 2525-ə “AY-” göndərin. "
+                          "Qalıq müddətin sonunadək qalır. *100*0# isə bütün paketləri qalıqları ilə dərhal silir. "
+                          "Dəyişiklik etmədim.",["NET-07","NET-29","HP-01"])
+        state["clarify_cancel"]=True
+        return Answer("Qalığı qorumaq üçün avtomatik yenilənməni dayandırın. Dərhal ləğv qalığı silir. "
+                      "Paketiniz günlük, həftəlik, yoxsa 28 günlükdür?",["NET-29"],"clarify")
+    if intent=="traffic" or has(r"(?:internet|paket|trafik).*(?:qalig|qalib|qaldi|qalmayib|qal[i]q|ne qeder qal|istifade etmis|istifade olun|status)|2525.*balans|aktiv paket|paketlerim|paketim (?:var|hansi)") and not has("kec|almaq"):
+        packs = [f"{CATALOG[x['pack_id']].label} — {x['used_pct']}% istifadə edilib, "
+                 f"{100-x['used_pct']}% qalıb. Avtomatik yenilənmə " +
+                 ("aktivdir." if x["auto_renew"] else "deaktivdir.") for x in a["packs"]]
+        return excerpts("NET-28",lead="\n".join(packs) or "Aktiv əlavə paketiniz yoxdur.")
+    if has("tarifim (?:nedi|hansi|ne |nece)|cari tarifim$|hazirki tarifim$|tarifimi goster"):
+        return excerpts(a["tariff"]) if a["tariff"] in KB else Answer("Tarif kodu "+a["tariff"])
+    if (intent=="balance" or has("balans ne qeder|balansim|pulqabim|pul qabim|cuzdanim|qaligim|hesabim|balans$|ne qeder pul|ne qeder vesait")) and not has(
+            r"gb|mb\b|alma|paket|internet|yukle|tut|istifade|ode|aktiv|cix|cat|yalniz|ancaq|toxun|pul gonder|kocur|artir"):
+        return Answer(balances(a), [], "balance")
+    if has("pul kocur|kocurme|pul gonder|balansdan gonder|borc ver|kredit ver"):
+        return excerpts("HP-01")
+
+
+def retrieved(t, prefixes=()):
+    matches = INDEX.rank(t, prefixes)
+    if matches and matches[0][0] >= (.16 if prefixes else .36):
+        first = matches[0][1]
+        return excerpts(first)
+    return Answer("Mən mobil internet paketləri, tariflər, balans, xəttin vəziyyəti və rominq üzrə kömək edə "
+                  "bilərəm. Bu mövzularda nəyi öyrənmək istəyirsiniz?", [], "clarify")

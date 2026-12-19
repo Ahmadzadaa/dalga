@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DALGA_HOSTED=1 DALGA_DATA=/data PORT=8080
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home dalga && mkdir /data && chown dalga /data
+COPY dalga/ dalga/
+COPY web/ web/
+COPY kit/ kit/
+COPY run.py audit.py .
+USER dalga
+EXPOSE 8080
+CMD ["python","run.py"]

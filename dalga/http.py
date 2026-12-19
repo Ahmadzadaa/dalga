@@ -1,0 +1,115 @@
+"""Small WSGI adapter. The practice UI has a separate loopback simulator."""
+import json
+import re
+import secrets
+import threading
+import time
+from .domain import KB, ROOT, catalog, helpdesk, public_account
+from .engine import dump
+from .gateway import Account, call
+
+FIXTURES = set(json.loads((ROOT/"kit/accounts.json").read_text(encoding="utf-8")))
+PUBLIC = {"/": ("index.html","text/html"), "/ui.js": ("ui.js","text/javascript"),
+          "/style.css":("style.css","text/css")}
+LOCKS = [threading.Lock() for _ in range(128)]
+
+
+FIELDS = ("session_id","request_id","message","account_token")
+
+
+def valid(d):
+    # The four contract fields are required. Anything extra the evaluator adds is ignored, not refused.
+    if not all(isinstance(d.get(k),str) for k in FIELDS):
+        return False
+    s = {k: d[k] for k in FIELDS}
+    return bool(all(s[k].strip() for k in ("session_id","request_id","account_token")) and
+                len(s["message"])<=8000 and len(s["session_id"])<=512 and len(s["request_id"])<=512 and
+                re.fullmatch(r"[!-~]{1,4096}",s["account_token"]) and
+                all(not any(0xd800<=ord(c)<=0xdfff for c in v) for v in s.values()))
+
+
+def fallback():
+    """A valid /chat request always gets HTTP 200 JSON, even when this server fails internally."""
+    return helpdesk("Sorğum emal olunmadı. Hesabımı və son əməliyyatı yoxlamağınızı xahiş edirəm.",
+                    "Texniki xəta baş verdi. Heç bir ödənişi təkrar göndərmirəm.").public()
+
+
+class App:
+    def __init__(self, engine, base, local):
+        self.engine, self.base, self.local = engine, base, local
+        self.handles = {}
+        self.lock = threading.Lock()
+
+    def practice(self, d):
+        # Handles are random per tab, short-lived and valid ONLY on the local simulator.
+        handle = d.get("handle","")
+        msg = d.get("message","")
+        if not isinstance(handle,str) or not isinstance(msg,str) or len(msg)>2500:
+            return {"error":"input"}
+        if not handle:
+            fixture = d.get("fixture","split")
+            if not isinstance(fixture,str) or fixture not in FIXTURES:
+                return {"error":"fixture"}
+            code, turn = call(self.local+"/practice/turn", {"fixture":fixture,"message":"Hesabın icmalı"})
+            if code!=200 or not valid(turn): return {"error":"start"}
+            account = Account(self.local,turn["account_token"]).read()
+            if not account: return {"error":"account"}
+            handle = secrets.token_urlsafe(24)
+            with self.lock:
+                self.handles={k:v for k,v in self.handles.items() if v[1]>time.time()}
+                if len(self.handles)>1500: return {"error":"limit"}
+                self.handles[handle]=(turn["session_id"],time.time()+3600)
+            return {"handle":handle,"account":public_account(account)}
+        with LOCKS[hash(handle)%len(LOCKS)]:
+            sid, expiry = self.handles.get(handle,(None,0))
+            if not sid or time.time()>expiry or not msg.strip(): return {"error":"expired"}
+            code, turn = call(self.local+"/practice/turn",{"session_id":sid,"message":msg})
+            if code!=200 or not valid(turn): return {"error":"turn"}
+            answer, account = self.engine.turn(turn,self.local)
+            return {**answer.public(),"account":account,"event":answer.event,"card":answer.card,
+                    "evidence":[{"id":i,"title":KB[i]["title"],"text":KB[i]["text"]} for i in answer.sources]}
+
+    def route(self, env):
+        path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
+        if method=="GET" and path in PUBLIC:
+            name, mime = PUBLIC[path]
+            return "200 OK",mime,(ROOT/"web"/name).read_bytes()
+        if method=="GET" and path=="/health":
+            return {"status":"ok","sections":len(KB)}
+        if method=="GET" and path=="/catalog":
+            return catalog()
+        if method!="POST" or path not in ("/chat","/demo"):
+            return "404 Not Found","text/plain",b"Not found"
+        # Content-Type is not required: the body is parsed as JSON whatever the header says.
+        length = int(env.get("CONTENT_LENGTH") or "0")
+        if not (0<length<=65536):
+            raise ValueError()
+        d = json.loads(env["wsgi.input"].read(length).decode("utf-8-sig"))
+        if not isinstance(d,dict): raise ValueError()
+        if path=="/demo": return self.practice(d)
+        if not valid(d): raise ValueError()
+        try:
+            answer, _ = self.engine.turn({k: d[k] for k in FIELDS},self.base)
+        except Exception as err:
+            print("chat_error",type(err).__name__,flush=True)
+            return fallback()
+        return answer.public()
+
+    def __call__(self,env,start):
+        try:
+            res = self.route(env)
+            if isinstance(res,dict):
+                code,mime,body = "200 OK","application/json",dump(res).encode()
+            else:
+                code,mime,body=res
+        except (ValueError,OverflowError,RecursionError):
+            code,mime,body = "400 Bad Request","application/json",b'{"error":"invalid_request"}'
+        except Exception as err:
+            # Never log a request, its token, a response, or upstream exception details.
+            print("application_error",type(err).__name__,flush=True)
+            code,mime,body = "503 Service Unavailable","application/json",b'{"error":"unavailable"}'
+        start(code,[("Content-Type",mime+"; charset=utf-8"),("Content-Length",str(len(body))),
+                    ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
+                    ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+                    ("Referrer-Policy","no-referrer")])
+        return [body]
