@@ -9,7 +9,8 @@ import sqlite3
 import threading
 import time
 from .dialogue import decide
-from .domain import Answer, helpdesk, public_account, mask_log
+from .domain import Answer, CATALOG, helpdesk, public_account, mask_log
+from . import hybrid
 from .gateway import Account
 
 TTL = 86400
@@ -68,6 +69,10 @@ class Engine:
             "activate_called": bool(info.get("activate")),
             "activate_status": (info.get("activate") or [None])[-1],
             "replayed": bool(info.get("replayed")),
+            "route": info.get("route", "deterministic"),
+            "llm_domain": info.get("llm_domain"),
+            "llm_ms": info.get("llm_ms"),
+            "fallback": info.get("fallback"),
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
         with self.trace_lock:
@@ -82,6 +87,49 @@ class Engine:
     def trace(self, request_id):
         with self.trace_lock:
             return self.traces.get(mask_log(request_id)[:128])
+
+    def assist(self, message, rid, a, snapshot, state, answer, api, persist, holder, info, transport=None):
+        """Hybrid path. Returns (answer, state). Any doubt -> the deterministic answer and state unchanged."""
+        if not (transport or hybrid.enabled()) or info.get("activate") or \
+                not hybrid.should_assist(message, answer, bool(snapshot.get("quote"))):
+            return answer, state
+        t0 = time.perf_counter()
+        info["route"] = "haiku"
+        out = hybrid.interpret(message, snapshot.get("hy_seen", []), transport)
+        info["llm_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+        if not out:
+            info["fallback"] = "invalid_or_unavailable"
+            return answer, state
+        info["llm_domain"] = out["domain"]
+        if out["domain"] in ("out_of_domain", "manipulation"):
+            # The model adds nothing but a label. Deterministic text, never model text.
+            return answer, state
+        blocked = []
+
+        def no_activate(body):   # a rewritten turn can never move money
+            blocked.append(body)
+            return 409, {"error": "activation_rejected"}
+
+        guard = Account.__new__(Account)
+        guard.__dict__.update(api.__dict__)
+        guard.activate = no_activate
+        trial = json.loads(dump(snapshot))
+        holder["state"] = trial
+        try:
+            second = decide(out["rewrite"], rid, a, trial, guard, persist)
+        except Exception as err:
+            print("hybrid_error", type(err).__name__, flush=True)
+            second = None
+        if second is None or blocked or second.event in ("refuse", "purchased") or (hybrid.weak(second) and not hybrid.weak(answer)):
+            holder["state"] = state
+            info["fallback"] = "blocked" if blocked else "no_gain"
+            return answer, state
+        if out["unrelated"] and not hybrid.hardship(message):
+            second.reply = second.reply + "\n" + hybrid.UNRELATED_NOTE
+        second.trace = {**(second.trace or {}), "rule": "hybrid:" + second.event}
+        info["route"] = "haiku_used"
+        hybrid.STATS["used"] += 1
+        return second, trial
 
     def _turn(self, turn, base, info):
         sid = key(base+"\0"+turn["session_id"])
@@ -119,12 +167,25 @@ class Engine:
                 return cached, public_account(a)
             state = json.loads(row[1]) if row else {}
             info["before"] = "open" if state.get("quote") else "none"
+            holder = {"state": state}
 
             def persist():
                 with db:
-                    db.execute("INSERT OR REPLACE INTO chat VALUES(?,?,?,?)",(sid,owner,dump(state),now))
+                    db.execute("INSERT OR REPLACE INTO chat VALUES(?,?,?,?)",(sid,owner,dump(holder["state"]),now))
 
+            snapshot = json.loads(dump(state))
             answer = decide(turn["message"],rid,a,state,api,persist)
+            answer, state = self.assist(turn["message"], rid, a, snapshot, state, answer, api, persist, holder, info)
+            if state.get("quote") and not snapshot.get("quote") and hybrid.late_cancel(turn["message"]):
+                # "6 GB al... yox, fikrimi dəyişdim": the later cancellation wins, no offer stays open.
+                state.pop("quote")
+                answer = Answer("Alış etmirəm. Ödəniş edilmədi. Fikrinizi dəyişsəniz, paketi yenidən yazın.",
+                                ["HP-06"], "cancelled")
+            if hybrid.hardship(turn["message"]) and answer.event not in ("refuse", "purchased") and \
+                    hybrid.FREE_NOTE not in answer.reply:
+                answer.reply = hybrid.FREE_NOTE + " " + answer.reply   # empathy changes tone, never price
+            seen = [i for i in state.get("hy_seen", []) + [s for s in answer.sources if s in CATALOG]]
+            state["hy_seen"] = list(dict.fromkeys(reversed(seen)))[:6][::-1]   # discussed products, oldest first
             info["after"] = "open" if state.get("quote") else "none"
             with db:
                 db.execute("DELETE FROM replay WHERE ts<?",(now-TTL,))
