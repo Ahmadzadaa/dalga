@@ -506,7 +506,10 @@ class Contract(unittest.TestCase):
             self.assertNotIn(banned, r)
         r = self.ask("Bakıda 5G var?")
         self.assertIn("«Tarif: DigiMax", r)
-        self.assertTrue({"SUP-01", "SUP-02", "HP-08"} <= set(self.result["source_ids"]))
+        self.assertTrue({"SUP-01", "HP-08"} <= set(self.result["source_ids"]))
+        # Information not in the knowledge base: no other price (the *1111 fee) next to "not known".
+        self.assertNotRegex(r, r"\d+(?:[.,]\d+)?\s*(?:AZN|manat)")
+        self.assertNotIn("SUP-02", self.result["source_ids"])
 
     def test_f3_pii_guard(self):
         import io, contextlib

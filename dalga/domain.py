@@ -145,14 +145,16 @@ def excerpts(*ids, lead=""):
 ACCT = "\u2063ACCT\u2063"
 
 
-def helpdesk(summary, lead="", ids=(), tail=False, checked=""):
+def helpdesk(summary, lead="", ids=(), tail=False, checked="", unknown_price=False):
     """Hand-off to online support with a summary built only from account fields and a problem category.
-    Never claims a live transfer, never invents a ticket or receipt number."""
+    Never claims a live transfer, never invents a ticket or receipt number. When the answer is that a price
+    is not in the knowledge base, no other price (the *1111 call fee) is shown next to it."""
     problem = summary.strip().rstrip(".")
     note = (f"«{ACCT}Problem: {problem}" + (f" · Yoxlanıb: {checked}" if checked else "") + "»")
     return Answer((lead + "\n\n" if lead else "") +
                   "Onlayn dəstəkdə (24/7) “Operator” yazın və bu xülasəni göndərin:\n" + note +
-                  "\nAlternativ: *1111 (0,10 AZN).", [*ids, "SUP-01", "SUP-02", "HP-08"], "support")
+                  ("" if unknown_price else "\nAlternativ: *1111 (0,10 AZN)."),
+                  [*ids, "SUP-01", *([] if unknown_price else ["SUP-02"]), "HP-08"], "support")
 
 
 def account_fields(a):

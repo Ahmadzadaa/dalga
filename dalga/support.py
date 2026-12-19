@@ -63,7 +63,7 @@ def not_in_kb(t):
 def unknown_answer(what):
     return helpdesk(f"{what[0][0].upper() + what[0][1:]} barədə məlumat istəyirəm.",
                     f"Bu məlumat bazada yoxdur: {', '.join(dict.fromkeys(what))} barədə təsdiqlənmiş qiymət və ya şərt "
-                    "yoxdur, ona görə təxmin etmirəm.")
+                    "yoxdur, ona görə təxmin etmirəm.", unknown_price=True)
 
 
 def account_read(t, a):
@@ -320,7 +320,8 @@ def support(t, a, state, intent):
                r"paket\w* (?:al|qos|aktiv)|\bal\b|\bqos\b|aktiv et"):
             return helpdesk("Fakturasız xətt üçün səfər ölkəsində rominq qiymətlərini və uyğun operatorları bildirin.",
                             "Ölkələr üzrə qiymət cədvəli və tərəfdaşların tam siyahısı bazada yoxdur. "
-                            "Azercell-in rominq səhifəsində fakturasız xətti seçin.",["ROAM-06"])
+                            "Azercell-in rominq səhifəsində fakturasız xətti seçin.",["ROAM-06"],
+                            unknown_price=True)
         if has("el ile.*(?:olm|etdi|secd)|manual.*olm"):
             return excerpts("ROAM-03",lead=status)
         if intent=="network" or has("sebeke|qosul|islemi|tutm|elaqe|yoxdu|tapmir|siqnal|cekmi"):
