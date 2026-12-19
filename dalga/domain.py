@@ -102,7 +102,7 @@ class Answer:
             raise ValueError("Unknown citation or empty reply")
 
     def public(self):
-        return {"reply": money_style(self.reply), "source_ids": self.sources}
+        return {"reply": money_style(self.reply.replace(ACCT, "")), "source_ids": self.sources}
 
 
 # One money format in every reply: KB sections write "9 AZN", generated text "9,00 AZN".
@@ -123,11 +123,26 @@ def excerpts(*ids, lead=""):
     return Answer("\n\n".join(lines), list(ids))
 
 
-def helpdesk(summary, lead="", ids=(), tail=False):
+# Replaced by the account fields in dialogue.decide; removed where no account could be read.
+ACCT = "\u2063ACCT\u2063"
+
+
+def helpdesk(summary, lead="", ids=(), tail=False, checked=""):
+    """Hand-off to online support with a summary built only from account fields and a problem category.
+    Never claims a live transfer, never invents a ticket or receipt number."""
+    problem = summary.strip().rstrip(".")
+    note = (f"«{ACCT}Problem: {problem}" + (f" · Yoxlanıb: {checked}" if checked else "") + "»")
     return Answer((lead + "\n\n" if lead else "") +
-                  ("Göndərə biləcəyiniz xülasə\n" if tail else
-                   "Onlayn dəstəkdə “Operator” yazın. Göndərə biləcəyiniz xülasə\n") +
-                  f"“{summary}”", [*ids, "SUP-01", "HP-08"], "support")
+                  "Onlayn dəstəkdə (24/7) “Operator” yazın və bu xülasəni göndərin:\n" + note +
+                  "\nAlternativ: *1111 (0,10 AZN).", [*ids, "SUP-01", "SUP-02", "HP-08"], "support")
+
+
+def account_fields(a):
+    if not a:
+        return ""
+    tariff = KB[a["tariff"]]["title"] if a.get("tariff") in KB else str(a.get("tariff", ""))
+    return (f"Tarif: {tariff} · Xətt: {'açıq' if a.get('line_status') == 'active' else 'birtərəfli bağlı'} · "
+            f"Rominq: {'aktiv' if a.get('roaming_active') else 'bağlı'} · ")
 
 
 def balances(a):

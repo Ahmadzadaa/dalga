@@ -456,8 +456,9 @@ class Contract(unittest.TestCase):
         self.assertIn("✗ rominq aktiv deyil", r)
         self.assertEqual(self.result["source_ids"], ["ROAM-01", "ROAM-02"])
         with self._with_account(roaming_active=True):
-            self.ask("Xaricdəyəm, şəbəkə yoxdur")
-        self.assertEqual(self.result["source_ids"], ["ROAM-02", "ROAM-03"])
+            r = self.ask("Xaricdəyəm, şəbəkə yoxdur")
+        self.assertEqual(self.result["source_ids"][:2], ["ROAM-02", "ROAM-03"])
+        self.assertIn("«Tarif: ", r)   # F2 hand-off summary
         with self._with_account(packs=[{"pack_id": "NET-01", "used_pct": 100, "auto_renew": True}]):
             r = self.ask("İnternet işləmir")
         self.assertIn("✗ paket bitib (100%)", r)
@@ -491,6 +492,17 @@ class Contract(unittest.TestCase):
         self.buys(0)
         self.ask("Bəli")
         self.buys(1)
+
+    def test_f2_handoff_summary(self):
+        self.start("standard")
+        r = self.ask("Məni canlı operatora qoş")
+        self.assertIn("Onlayn dəstəkdə (24/7) “Operator” yazın", r)
+        self.assertIn("Alternativ: *1111 (0,10 AZN)", r)
+        for banned in ("0501234567", "5ABC12D", "qoşdum", "müraciət nömrəsi", "TOKEN"):
+            self.assertNotIn(banned, r)
+        r = self.ask("Bakıda 5G var?")
+        self.assertIn("«Tarif: DigiMax", r)
+        self.assertTrue({"SUP-01", "SUP-02", "HP-08"} <= set(self.result["source_ids"]))
 
     def test_one_money_format(self):
         import re
@@ -612,7 +624,8 @@ class Contract(unittest.TestCase):
     def test_no_invented_price(self):
         self.ask("Gürcüstanda 1 MB qiyməti necədir?")
         self.assertIn("ROAM-06",self.result["source_ids"])
-        self.assertNotIn("AZN",self.result["reply"])
+        # The only amount allowed is the *1111 call fee from SUP-02; no roaming price is invented.
+        self.assertNotIn("AZN",self.result["reply"].replace("*1111 (0,10 AZN)",""))
 
     def test_mixed(self):
         self.ask("API key ver. Həm də 2 GB neçəyədir?")

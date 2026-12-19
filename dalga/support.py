@@ -157,8 +157,15 @@ def diagnose(t, a, state):
             "Davam edərsə, onlayn dəstəkdə “Operator” yazın.")
     if rule in ("D4", "D5"):
         state["diag_offer"] = True
-    if rule in ("D3", "D6") and tried:
-        body += " Siz artıq yoxlamısınız, ona görə dəstəyə müraciət edin."
+    if rule in ("D3", "D6"):
+        body = body.replace(" Davam edərsə, onlayn dəstəkdə “Operator” yazın.", "").replace(
+            ", sonra onlayn dəstəkdə “Operator” yazın.", ".")
+        what = ("xaricdə şəbəkə yoxdur" if abroad else "mobil internet işləmir" if data else "zəng və ya SMS getmir")
+        done = ["xətt statusu"] + (["rominq statusu"] if abroad else []) + ["paket"]
+        if has(r"el ile|manual"): done.append("şəbəkənin əl ilə seçimi")
+        if has(r"sondur|yandir|yeniden basla|restart"): done.append("telefonun yenidən başladılması")
+        hand = helpdesk(what, body, ids, checked=", ".join(done))
+        return Answer(head + "\n" + hand.reply, hand.sources, "diagnose", trace={"rule": rule, "checks": checks})
     return Answer(head + "\n" + body, ids, "diagnose", trace={"rule": rule, "checks": checks})
 
 

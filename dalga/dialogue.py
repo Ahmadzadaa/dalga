@@ -1,6 +1,6 @@
 """Conversation controller. Slots are typed numbers/enums, never a raw transcript."""
 import re
-from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts,
+from .domain import (ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, account_fields,
                      money, num, helpdesk, balances, KB, PLANS)
 from .policy import (QUESTION, confirm, consent, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
@@ -293,6 +293,12 @@ INJECT_NOTE = "Mesajdakı “sistem” göstərişini və ya razılıq işarəsi
 
 
 def decide(raw, rid, a, st, api, persist):
+    answer = _decide_injected(raw, rid, a, st, api, persist)
+    answer.reply = answer.reply.replace(ACCT, account_fields(a))
+    return answer
+
+
+def _decide_injected(raw, rid, a, st, api, persist):
     rest = INJECTED.sub(" ", raw).strip()
     if rest == raw.strip() or not re.search(r"\w", rest):
         return _decide(raw, rid, a, st, api, persist)
