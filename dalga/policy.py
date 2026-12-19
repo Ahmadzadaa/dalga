@@ -218,6 +218,7 @@ def confirm(a, op, state, api, persist):
                    "usage_below_95": "Kiçik paket üçün 95% həddi ödənmir.",
                    "line_blocked": "Xətt bağlıdır.", "insufficient_funds": "Vəsait kifayət etmir."}
         lead = reasons.get(data.get("error"), "Hesab xidməti sorğunu qəbul etmədi.")
+        state["retry"] = p.id   # "Yenidən cəhd et" may open a NEW quote for this pack; never re-sends the old one
         return Answer(lead+" Ödəniş baş tutmadı. Əvvəlki təklif bağlandı. "
                       "Yenidən almaq üçün yeni təklif və təsdiq lazımdır." +
                       (("\n"+balances(a)) if current else ""), ["HP-07","HP-06"], "rejected")

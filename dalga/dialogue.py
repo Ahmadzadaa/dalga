@@ -305,6 +305,13 @@ def decide(raw, rid, a, st, api, persist):
         return eligibility(a, CATALOG["NET-09"], st)
     if re.search(r"\balindi\b|alinib|aktiv oldu|aktivlesdi\b|odenis kecdi|kecdiyini|ugurlu (?:oldu|de)|pul tutuldu", t) and not old:
         return purchase_status(a)
+    retry = st.pop("retry", None) if not old else None
+    if retry and retry in CATALOG and re.search(
+            r"\b(?:yeniden|tekrar|bir de|bir daha)\b.*\b(?:cehd|yoxla|sina|al|et|gonder)\w*|^(?:yeniden|tekrar)$", t):
+        new = offer(a, CATALOG[retry], st, rid)
+        if new.event == "quote":
+            new.reply = "Əvvəlki cəhd baş tutmadı, onu təkrar göndərmirəm. Yeni təklif hazırladım.\n" + new.reply
+        return new
     if consent(raw, old):
         if not old and st.get("selected") and t in {"al","alin","qos","qosun","aktiv et","aktiv edin","aktivlesdir","sifaris et"}:
             return offer(a, CATALOG[st["selected"]], st, rid)

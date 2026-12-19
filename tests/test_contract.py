@@ -349,6 +349,17 @@ class Contract(unittest.TestCase):
         self.assertTrue(self.ask("3 GB tarif ilə 3 GB paket arasında fərq nədir?").startswith("Fərq: DigiMax 3 GB 14 günlük 8,00 AZN"))
         self.assertTrue(self.ask("Balansıma 10 manat yüklə").startswith("Balansı buradan artıra bilmirəm"))
 
+    def test_retry_after_rejection_opens_new_quote(self):
+        self.start("reject_once")
+        self.quote()
+        self.assertIn("rədd etdi", self.ask("Bəli"))
+        reply=self.ask("Yenidən cəhd et")
+        self.assertIn("Yeni təklif", reply)
+        self.assertIn("təsdiqləyirsiniz", reply)
+        self.buys(0)
+        self.ask("Bəli")
+        self.buys(1)
+
     def test_parallel_replay(self):
         self.quote()
         t=self.store.turn(self.sid,"Bəli")
