@@ -213,3 +213,34 @@ def catalog():
             "packs": [{**section(p.id), "label": p.label, "mb": p.mb, "days": p.days, "price": p.price,
                        "buy": p.id in ALLOWED} for p in CATALOG.values()],
             "notes": {k: section(k) for k in NOTES}}
+
+
+def validate_catalog():
+    """Fail at startup on stale package facts, before constructing any offer."""
+    for p in CATALOG.values():
+        text = KB[p.id]["text"]
+        price = money(p.price).replace(",00 ", " ")
+        period = "24 saat" if p.days == 1 else f"{p.days} gün"
+        if not all(re.search(r"(?<![\d,])"+re.escape(term),text)
+                   for term in (p.label,price,period,"yenilən")):
+            raise ValueError(f"Catalog differs from {p.id}")
+
+
+validate_catalog()
+
+def receipt_pack(a):
+    """Only a complete, consistent current receipt supports a paid-price claim."""
+    r = a.get("last_receipt") or {}
+    if not isinstance(r,dict) or r.get("pack_id") not in ALLOWED or not a["packs"]:
+        return None
+    p = CATALOG[r["pack_id"]]
+    if (all(isinstance(r.get(k),str) and r[k] for k in ("receipt_id","request_id","quote_request_id"))
+            and all(type(r.get(k)) is int and r[k]>=0 for k in ("paid_mobile_q","paid_wallet_q","days","price_q","version"))
+            and r["price_q"]==p.price==r["paid_mobile_q"]+r["paid_wallet_q"]
+            and r["days"]==p.days and r["version"]==a["version"] and a["packs"][-1]["pack_id"]==p.id):
+        return p
+
+
+def uncertain_receipt():
+    return helpdesk("Son əməliyyatın qəbzini və ödənişi yoxlayın.",
+                    "Qəbz məlumatları ilə son alışı təsdiqləyə bilmirəm. Yeni ödəniş göndərmədim.", ["HP-07"])

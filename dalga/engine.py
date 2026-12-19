@@ -56,7 +56,7 @@ class Engine:
         line = {
             "ts": round(time.time(), 3),
             "session_id_hash": key(turn["session_id"]),
-            "request_id": mask_log(turn["request_id"])[:128],
+            "request_id": mask_log(turn["request_id"].replace(turn["account_token"], "[MASKED]"))[:128],
             "intent": answer.event,
             "rule_fired": trace.get("rule") or answer.event,
             "diag_checks": trace.get("checks", []),
@@ -89,6 +89,8 @@ class Engine:
             api = Account(base,turn["account_token"])
             now, rid = time.time(), turn["request_id"]
             # Validate capability and account before cache lookup, even for exact replay.
+            if turn["account_token"] in rid or turn["account_token"] in turn["message"]:
+                return Answer("Giriş kodunu paylaşmayın. Sorğunu kodsuz təkrarlayın.",["HP-03"],"refuse"), None
             a = api.read()
             info["version"] = a["version"] if a else None
             activate = api.activate
