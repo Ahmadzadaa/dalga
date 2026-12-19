@@ -636,7 +636,31 @@ function answer(d){
     stack.append(srcLine(d.evidence.map(e => e.id)));
   }
   if (d.restart) stack.append(h("button.btn.small.offer", {on: {click: () => restart()}}, icon("refresh"), "Yeni söhbət aç"));
+  if (d.trace_id) stack.append(whyPanel(d.trace_id));
   return h("div.msg.bot", null, mascot(), stack);
+}
+// F5: "Niyə bu cavab?" reads the internal audit line (intent, rule, checks, sources). Loaded on first open.
+function whyPanel(id){
+  const body = h("div.whybody", {text: "Yüklənir…"});
+  const box = h("details.why", null, h("summary", {text: "Niyə bu cavab?"}), body);
+  box.addEventListener("toggle", async () => {
+    if (!box.open || box.dataset.done) return;
+    try {
+      const r = await fetch("/ui/trace/" + encodeURIComponent(id));
+      if (!r.ok) throw Error("trace");
+      const t = await r.json(), row = (k, v) => h("div.whyrow", null, h("span", {text: k}), h("b", {text: v}));
+      body.replaceChildren(
+        row("Niyyət", t.intent || "—"),
+        row("Qayda", t.rule_fired || "—"),
+        t.diag_checks?.length && row("Yoxlamalar", t.diag_checks.join(" · ")),
+        row("Təklif", (t.offer_state_before || "none") + " → " + (t.offer_state_after || "none")
+            + (t.activate_called ? " · /activate " + t.activate_status : "")),
+        row("Vaxt", t.latency_ms + " ms"),
+        h("div.whysrc", null, (t.sources || []).map(s => h("span.src", {title: s.title + ": " + s.text}, h("b", {text: s.id}), h("span", {text: s.title})))));
+      box.dataset.done = "1";
+    } catch { body.textContent = "İz tapılmadı."; }
+  });
+  return box;
 }
 function lock(on){
   S.busy = on;

@@ -1,4 +1,6 @@
 import json
+import urllib.parse
+import urllib.error
 import re
 import sqlite3
 import urllib.request
@@ -546,6 +548,34 @@ class Contract(unittest.TestCase):
         self.assertFalse(self.ask("6 GB neçəyədir?").startswith(lead))
         self.assertFalse(self.ask("3 GB AL").startswith(lead))
         self.buys(0)
+
+    def test_f5_audit_trace(self):
+        self.start("split")
+        self.ask("pin 4321, 3 GB al")
+        rid, token, sid = self.turn["request_id"], self.turn["account_token"], self.turn["session_id"]
+        status, t = get(self.url + "/ui/trace/" + urllib.parse.quote(rid))
+        self.assertEqual(status, 200)
+        for k in ("ts","session_id_hash","request_id","intent","rule_fired","diag_checks","sources","account_version",
+                  "offer_state_before","offer_state_after","activate_called","activate_status","latency_ms"):
+            self.assertIn(k, t)
+        self.assertEqual((t["offer_state_before"], t["offer_state_after"], t["activate_called"]), ("none", "open", False))
+        self.assertIn("HP-08", [s["id"] for s in t["sources"]])
+        self.ask("Bəli")
+        _, t = get(self.url + "/ui/trace/" + urllib.parse.quote(self.turn["request_id"]))
+        self.assertTrue(t["activate_called"])
+        self.assertEqual(t["offer_state_after"], "none")
+        self.ask("internet işləmir")
+        _, t = get(self.url + "/ui/trace/" + urllib.parse.quote(self.turn["request_id"]))
+        self.assertTrue(t["diag_checks"])
+        log = (Path(self.tmp.name) / "trace.jsonl").read_text(encoding="utf-8")
+        for secret in (token, sid, "4321", "pin", "3 GB al", "işləmir"):
+            self.assertNotIn(secret, log)
+        self.assertEqual(len(json.loads(log.splitlines()[-1])["session_id_hash"]), 64)
+        with self.assertRaises(urllib.error.HTTPError):
+            get(self.url + "/ui/trace/nope")
+        with patch("dalga.http.HOSTED", True), self.assertRaises(urllib.error.HTTPError) as e:
+            get(self.url + "/ui/trace/" + urllib.parse.quote(rid))
+        self.assertEqual(e.exception.code, 403)
 
     def test_one_money_format(self):
         import re

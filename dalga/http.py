@@ -5,6 +5,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 from .domain import KB, ROOT, catalog, helpdesk, public_account
 from .engine import dump
 from .gateway import Account, call
@@ -88,7 +89,19 @@ class App:
             if code!=200 or not valid(turn): return {"error":"turn"}
             answer, account = self.engine.turn(turn,self.local)
             return {**answer.public(),"account":account,"event":answer.event,"card":answer.card,
+                    "trace_id":turn["request_id"],
                     "evidence":[{"id":i,"title":KB[i]["title"],"text":KB[i]["text"]} for i in answer.sources]}
+
+    def trace(self, env, request_id):
+        """F5 "Niyə bu cavab?": the internal audit line for one reply. Not part of /chat.
+        Hosted: same-origin browser requests only, no key; the line never holds a message, token or secret."""
+        if HOSTED and env.get("HTTP_SEC_FETCH_SITE") != "same-origin":
+            return "403 Forbidden","application/json",b'{"error":"forbidden"}'
+        line = self.engine.trace(urllib.parse.unquote(request_id)) if 0 < len(request_id) <= 512 else None
+        if not line:
+            return "404 Not Found","application/json",b'{"error":"not_found"}'
+        return {**line, "sources": [{"id": i, "title": KB[i]["title"], "text": KB[i]["text"]}
+                                    for i in line["sources"] if i in KB]}
 
     def route(self, env):
         path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
@@ -99,6 +112,8 @@ class App:
             return {"status":"ok","sections":len(KB)}
         if method=="GET" and path=="/catalog":
             return catalog()
+        if method=="GET" and path.startswith("/ui/trace/"):
+            return self.trace(env, path[len("/ui/trace/"):])
         if method!="POST" or path not in ("/chat","/demo"):
             return "404 Not Found","text/plain",b"Not found"
         # Content-Type is not required: the body is parsed as JSON whatever the header says.

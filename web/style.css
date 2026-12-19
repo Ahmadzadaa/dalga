@@ -466,3 +466,12 @@ textarea::placeholder{color:#9a96a8}
 }
 @media (max-height:700px) and (min-width:521px){.phone{min-height:0;height:calc(100dvh - 20px)}.stage{padding:10px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* F5 "Niyə bu cavab?" */
+.why{margin-top:8px;font-size:12px;color:var(--muted)}
+.why summary{cursor:pointer;font-weight:700;list-style:none;opacity:.8}
+.why summary::before{content:"ⓘ ";}
+.why[open] summary{opacity:1}
+.whybody{margin-top:6px;padding:8px 10px;border-radius:10px;background:#ffffff0a;border:1px solid #ffffff14;display:grid;gap:4px}
+.whyrow{display:flex;gap:8px;justify-content:space-between}.whyrow b{font-weight:700;text-align:right;word-break:break-word}
+.whysrc{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.whysrc .src{cursor:help}
