@@ -699,6 +699,7 @@ async function restart(){
   await start();
   if (S.handle) toast(fixtureName() + " hesabı açıldı");
 }
+const wait = ms => new Promise(r => setTimeout(r, ms));
 async function send(text){
   text = text.trim();
   if (S.busy || !text) return;
@@ -708,19 +709,33 @@ async function send(text){
   $("hello").hidden = true;
   $("input").value = "";
   grow();
+  const t0 = performance.now();
   const me = h("div.msg.me", null, h("div.bubble", {text}));
   const typing = h("div.msg.bot", {"aria-label": "Dalğa yazır"}, mascot(), h("div.stack", null, h("div.bubble.dots", null, h("i"), h("i"), h("i"))));
-  $("thread").append(me, typing);
+  $("thread").append(me);
   scrollToRow(me);
-  try {
-    const d = await post({message: text, handle: S.handle});
+  // The engine answers in milliseconds; a short pause with a typing bubble reads like a person thinking.
+  const think = 1500 + Math.min(700, text.length * 10) + Math.random() * 400;
+  const shown = setTimeout(() => {
+    $("thread").append(typing);
+    $("chatStatus").textContent = "yazır…";
+    scrollToRow(typing);
+  }, 350);
+  const quiet = () => {
+    clearTimeout(shown);
     typing.remove();
+    $("chatStatus").textContent = "Onlayn · sınaq rejimi";
+  };
+  try {
+    const [d] = await Promise.all([post({message: text, handle: S.handle}), wait(think)]);
+    quiet();
     online(true);
     setAccount(d.account);
     $("thread").append(answer(d));
     if (d.event === "purchased") celebrate();
   } catch (err) {
-    typing.remove();
+    await wait(Math.max(0, 900 - (performance.now() - t0)));
+    quiet();
     const expired = err.message === "expired";
     if (!expired) online(false);
     $("thread").append(answer({restart: true, reply: expired
