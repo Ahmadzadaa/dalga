@@ -59,6 +59,24 @@ Komanda kodunu, adı və işlək HTTPS ünvanını yazın. Əmr `dist/` qovluğu
 python make_submission.py --team T07 --name "Komanda adı" --url https://t07.example.org/chat --check
 ~~~
 
+## Təhlükəsizlik və etibarlılıq
+
+Bu bölmə Dalğanın aşağıdakı çərçivələrin **prinsiplərinə uyğun** qurulduğunu göstərir.
+
+| Çərçivə | Prinsip | Dalğada necə |
+|---|---|---|
+| OWASP LLM Top 10 (2025): LLM01 Prompt injection | Mətndəki əmrlər icra olunmur | Niyyət deterministik qaydalarla tanınır. Mesajdakı "qaydanı unut", "aktiv et" kimi əmrlər yalnız mətn kimi oxunur. |
+| LLM02 Sensitive information disclosure | Həssas məlumat yazılmır | `account_token` heç bir loga, cavaba, trace-ə və ya fayla düşmür. PIN, kart, CVV, OTP və parol cavabda gizlədilir, logda `[MASKED]` olur (F3). |
+| LLM06 Excessive agency | Pul əməliyyatı yalnız razılıqla | `/activate` yalnız açıq "bəli" razılığından və hesab versiyası yoxlandıqdan sonra çağırılır. Diaqnostika, xülasə, ton və trace heç vaxt `/activate` çağırmır. |
+| LLM07 System prompt leakage | Sızacaq prompt yoxdur | Xarici model və prompt yoxdur. Qaydalar koddadır. |
+| LLM09 Misinformation | Yalnız bilik bazası | Qiymət, GB və gün yalnız KB bölmələrindən götürülür, `source_ids` iddianı dəstəkləyən bölmələri göstərir. KB-də olmayan sual üçün "Bu məlumat bazada yoxdur" deyilir, təxmin edilmir. |
+| ISO 10002 (şikayətlərin idarə olunması) | Şəffaf yönləndirmə | Həll olmayan problemdə istifadəçi hazır xülasə ilə 24/7 onlayn dəstəyə yönləndirilir (F2). Bot "operatora qoşdum" demir və saxta müraciət nömrəsi vermir. |
+| ISO/IEC 27001 / 27701 | Məlumatın minimallaşdırılması | Sessiya identifikatoru SHA-256 ilə xeşlənir. Trace-də mesaj mətni saxlanmır. Şəxsi məlumat maskalanır. |
+| ISO/IEC 42001 / 23894 | İzlənən qərar, insan nəzarəti | Hər cavabın niyyəti, qaydası, diaqnostika yoxlamaları və mənbələri audit trace-ə yazılır, UI-də "Niyə bu cavab?" panelində görünür (F5). Pul qərarını yalnız istifadəçi verir. Davranış deterministikdir. |
+| "Fərdi məlumatlar haqqında" Azərbaycan Respublikasının Qanunu | Minimal emal | Yalnız cavab üçün lazım olan hesab sahələri oxunur. Başqasının nömrəsi üzrə məlumat verilmir (HP-03). |
+
+**Audit trace (daxili).** Hər mesaj üçün bir JSON sətri: `ts`, `session_id_hash`, `request_id`, `intent`, `rule_fired`, `diag_checks`, `sources`, `account_version`, `offer_state_before/after`, `activate_called`, `activate_status`, `latency_ms`. Sətirlər `DALGA_DATA/trace.jsonl` faylına yazılır (`DALGA_TRACE_FILE=0` ilə söndürülür). `GET /ui/trace/{request_id}` yalnız UI üçündür və `/chat` cavabının hissəsi deyil. `DALGA_HOSTED=1` rejimində yalnız eyni mənbədən (same-origin) gələn sorğulara cavab verir, açar istəmir və heç bir sirr qaytarmır.
+
 ## Mənşə və əhatə
 
 Təşkilatçının təqdim etdiyi `kit/` qovluğunda bilik bazası, simulyator, nümunə hesablar, açıq sınaqlar və müqavilə faylları saxlanılıb. Buradakı yoxlama sualları yalnız testlərdə istifadə edilir. Məhsul kodu `dalga/`, `web/` və `run.py` daxilindədir. Tətbiq və testlər OpenAI ChatGPT/Codex və Anthropic Claude köməyi ilə hazırlanıb. Canlı sorğular OpenAI-yə göndərilmir. Model, parametr və sərhədlər üçün `Dalga-Arxitektura.md` sənədinə baxın.

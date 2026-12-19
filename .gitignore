@@ -10,3 +10,4 @@ dist/
 .claude/
 *.log
 hesabat/
+trace.jsonl
