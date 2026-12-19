@@ -36,7 +36,7 @@ def harmful_refusal(t):
                   ["HP-03"],"refuse")
 BUY = re.compile(r"\b(?:al|alin|almaq|aliram|alaq|ala bil\w*|aktiv et|aktiv edin|aktivlesdir\w*|"
                  r"qos|qosun|qosmaq|qosdur\w*|sifaris\w*|gotur\w*|alib|alqin|kecmek|secirem|"
-                 r"istesem al\w*|odenis et|paket et|teklif ver|isteyirem|isteyirik)\b")
+                 r"istesem al\w*|odenis et|paket et|teklif ver|isteyirem|isteyirik|ac|acin|acarsan|acaq)\b")
 INFO = re.compile(r"neceye|necedir|qiymet|nece manat|ne qederdir|haqqinda|hansi|muqayise|"
                   r"ferq|serfeli|ucuz|kodu|sadece melumat|yalniz melumat|odenis ne qeder")
 NO_MOVE = re.compile(r"deyisme\w*|deyisdirm\w*|toxunma|tarif\w* (?:qalsin|saxla|eyni)|tarifsiz")
@@ -434,7 +434,11 @@ def _decide(raw, rid, a, st, api, persist):
         return Answer("Alış etmirəm. Hazırda açıq təklif yoxdur.",[],"cancelled")
     intent = MODEL.predict(t)
     # "12 GB paket var?" asks whether a product exists, not how much traffic is left.
-    exists = bool(v) and re.search(r"\b(?:var|varmi|movcud\w*)\b", t) and not re.search(r"qal|istifade|ne qeder", t)
+    exists = (bool(v) and re.search(r"\b(?:var|varmi|movcud\w*)\b", t) and not re.search(r"qal|istifade|ne qeder", t)) or (
+        re.search(r"\b(?:heftelik|ayliq|gunluk|\d+ gunluk)\b", t) and re.search(r"\bpaket\w*", t)
+        and re.search(r"qiymet|neceye|nece manat|nece\w* ?dir", t)
+        and not re.search(r"qal|istifade|menim|paketim\b|rominq|xaric|tarif|tehsil|teams|aztele|mbit|limitsiz|saat|"
+                          r"legv|sondur|dayandir|yenilen", t))
     # "Necə ala bilərəm?" right after a pack was discussed is about that pack, not about reaching support.
     howto = st.get("selected") and re.search(r"\bnece (?:ala|alim|al|qosul\w*|qos\w*|aktiv\w*)", t)
     info = None if exists or howto else support(t,a,st,intent)

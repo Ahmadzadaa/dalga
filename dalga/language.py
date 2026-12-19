@@ -89,4 +89,17 @@ def normalize(s):
     fixes = {"inernet":"internet","interet":"internet","internt":"internet",
              "paketdi":"paketdir","roaminq":"rominq","rouming":"rominq",
              "istiyirem":"isteyirem","istirem":"isteyirem","isdeyirem":"isteyirem"}
-    return " ".join(fixes.get(w,w) for w in t.split())
+    t = " ".join(fixes.get(w,w) for w in t.split())
+    for pattern, repl in RU_LATIN:
+        t = re.sub(pattern, repl, t)
+    return t
+
+
+# Russian words typed in Latin letters inside Azerbaijani text (code-switching), mapped to the
+# Azerbaijani word the rules already know.
+RU_LATIN = [
+    (r"\bskolko (?:stoi\w*|budet)\b", "neceye"), (r"\bstoi(?:t|most\w*)\b|\bcena\b|\bsena\b", "qiymet"),
+    (r"\bskolko\b", "ne qeder"), (r"\bnedel\w*", "heftelik"), (r"\bmesya[cs]h?\w*", "ayliq"),
+    (r"\bpodkl[yi]?u[cs]h?\w*", "qos"), (r"\botkl[yi]?u[cs]h?\w*", "legv et"),
+    (r"\bostat\w*|\bostal\w*", "qalib"), (r"\bsutoch\w*", "gunluk"),
+]

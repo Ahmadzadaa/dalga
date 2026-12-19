@@ -409,7 +409,7 @@ class Contract(unittest.TestCase):
         self.assertIn("12.00 AZN", self.ask("How much is the 6 GB data pack?"))
         self.assertIn("DigiMax", self.ask("Which tariff am I on?"))
         self.assertIn("confirm", self.ask("I want to buy 3 GB for 28 days"))
-        self.assertIn("is active", self.ask("Yes please"))
+        self.assertIn("activated", self.ask("Yes please"))
         self.buys(1)
         self.assertIn("no offer", self.ask("yes"))
         self.buys(1)

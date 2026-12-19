@@ -8,10 +8,11 @@ QUOTE_TTL = 300
 # harmless filler. Any other word (a negation, "amma", "gözlə", a new size) means no consent.
 AFFIRM = {"beli","he","hee","ok","okay","okey","oldu","yaxsi","raziyam","raziyiq","razi","tamam",
           "elbette","elbetde","mutleq","hokmen","tesdiq","tesdiqleyirem","tesdiqleyirik","tesdiqle",
-          "tesdiqleyin","qebul","davam","icaze"}
+          "tesdiqleyin","qebul","davam","icaze","olsun","davay","davayte","xorosho","okey"}
 ACTION = {"al","alin","alaq","alarsan","aktiv","aktivlesdir","aktivlesdirin","aktivlesdirek",
-          "qos","qosun","qosdur","sifaris","ode","odeyin","odenisi","alisi"}
-FILLER = {"et","edin","ele","eleyin","edek","edirem","edirik","verirem","ver","getsin","olsun","edersen",
+          "qos","qosun","qosdur","sifaris","ode","odeyin","odenisi","alisi","sadece","ac","acin"}
+FILLER = {"et","edin","ele","eleyin","edek","edirem","edirik","verirem","ver","getsin","edersen",
+          "sorusma","sorusmayin","bir",
           "ile","bu","hemin","o","paketi","paket","teklifi","teklif","bolgu","bolgunu","bolgusu","bolguyle",
           "sertler","sertlerle","sertle","qaydada","kimi","dediyin","dediyiniz","gosterilen","qeyd",
           "etdiyin","etdiyiniz","indi","derhal","mene","menim","men","ucun","de","da","hem","internet",

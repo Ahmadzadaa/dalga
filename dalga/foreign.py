@@ -12,7 +12,8 @@ EN_WORDS = {"how", "much", "what", "whats", "is", "the", "my", "price", "cost", 
             "plan", "tariff", "balance", "buy", "want", "can", "does", "do", "for", "of", "per", "week",
             "weekly", "month", "monthly", "days", "day", "left", "remaining", "cancel", "stop", "activate",
             "yes", "please", "need", "wallet", "which", "on", "am", "i", "me", "have", "a", "an", "data",
-            "bundle", "daily", "renew", "renews", "line", "call", "calls", "working", "work", "it", "to", "and"}
+            "bundle", "daily", "renew", "renews", "line", "call", "calls", "working", "work", "it", "to", "and",
+            "go", "ahead", "sure", "okay"}
 AZ_LETTERS = re.compile(r"[əğıöüşçƏĞİÖÜŞÇ]")
 
 
@@ -45,7 +46,7 @@ RU = [
     (r"звон\w*|звонк\w*", " zəng "), (r"смс|sms|сообщен\w*", " sms "), (r"номер\w*|лини\w*", " xətt "),
     (r"отключ\w*|отмен\w*|деактив\w*", " ləğv et "), (r"останов\w*", " dayandır "), (r"все\b|всех\b|всё\b", " bütün "),
     (r"купи\w*|куплю|подключ\w*|активир\w*|оформ\w*|хочу", " al "),
-    (r"^\s*да\b|подтвержда\w*|согласен|согласна", " bəli "), (r"\bнет\b|не надо|не нужно", " yox "),
+    (r"^\s*да\b|подтвержда\w*|согласен|согласна|давай\w*|хорошо|\bок\b|окей", " bəli "), (r"\bнет\b|не надо|не нужно", " yox "),
     (r"пожалуйста", " zəhmət olmasa "), (r"\bкак\b", " necə "), (r"почему", " niyə "),
     (r"\b(?:это|его|этот|эту)\b", " bu "),
 ]
@@ -125,7 +126,7 @@ T = {
         pack="The {gb} pack for {days} costs {price} and renews automatically.",
         split="{m} will be taken from the mobile balance and {w} from the wallet. Your base tariff does not change.",
         confirm="Do you confirm the activation? Reply “yes”.",
-        done="The {gb} pack for {days} is active. Paid {price}.",
+        done="The {gb} pack for {days} has been activated. Paid {price}.",
         bal="Mobile balance: {m}, wallet: {w}.",
         tariff="Your tariff: {name} — {price} for {days}, {gb} of data, {mins} minutes, {sms} SMS.",
         packs="Active packs: {list}.", nopacks="You have no active add-on packs.",

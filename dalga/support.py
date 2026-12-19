@@ -303,7 +303,7 @@ def support(t, a, state, intent):
     if has("tarifim (?:nedi|hansi|ne |nece)|cari tarifim$|hazirki tarifim$|tarifimi goster") or (
             has(MINE) and has("tarif") and not has("kec|deyis|al\b|qos|muqayise")):
         return excerpts(a["tariff"]) if a["tariff"] in KB else Answer("Tarif kodu "+a["tariff"])
-    if (intent=="balance" or has("balans ne qeder|balansim|pulqabim|pul qabim|cuzdanim|qaligim|hesabim|balans$|ne qeder pul|ne qeder vesait")) and not has(
+    if (intent=="balance" or has("balans ne qeder|balansim|pulqabim|pul qabim|cuzdanim|qaligim|hesabim|balans$|ne qeder pul|ne qeder vesait|\\bpulum|nece pul")) and not has(
             r"gb|mb\b|alma|paket|internet|yukle|tut|istifade|ode|aktiv|cix|cat|yalniz|ancaq|toxun|pul gonder|kocur|artir"):
         return Answer(balances(a), [], "balance")
     if has("pul kocur|kocurme|pul gonder|balansdan gonder|borc ver|kredit ver"):
