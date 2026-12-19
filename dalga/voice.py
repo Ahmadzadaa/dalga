@@ -36,28 +36,28 @@ MAX_AUDIO = 2_500_000   # bytes: about a minute of browser Opus audio
 AUDIO_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav"}
 
 
+OPENAI_STT_API = "https://api.openai.com/v1/audio/transcriptions"
+
+
+def _openai_key():
+    return os.environ.get("OPENAI_API_KEY", "").strip()
+
+
 def config():
-    on = bool(_key()) and os.environ.get("ELEVENLABS_STT", "1") != "0"
-    return {"enabled": bool(_key()), "voices": voices() if _key() else [], "stt": on}
+    scribe = bool(_key()) and os.environ.get("ELEVENLABS_STT", "1") != "0"
+    return {"enabled": bool(_key()), "voices": voices() if _key() else [], "stt": bool(_openai_key()) or scribe}
 
 
-def transcribe(audio, mime):
-    """Azerbaijani speech to text with ElevenLabs Scribe. Returns the text or None. Audio is not stored."""
-    key = _key()
-    ext = AUDIO_TYPES.get((mime or "").split(";")[0].strip().lower())
-    if not key or not ext or not (1000 <= len(audio) <= MAX_AUDIO):
-        return None
+def _multipart(url, headers, fields, audio, ext, mime, timeout):
     boundary = "dalga" + hashlib.sha256(audio[:64] + os.urandom(8)).hexdigest()[:24]
-    def field(name, value):
-        return (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode()
-    body = (field("model_id", os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2")) + field("language_code", "az") +
-            field("tag_audio_events", "false") +
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.{ext}\"\r\n"
-            f"Content-Type: {mime.split(';')[0]}\r\n\r\n".encode() + audio + f"\r\n--{boundary}--\r\n".encode())
-    req = urllib.request.Request(STT_API, body, {"xi-api-key": key, "Accept": "application/json",
-                                                 "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    body = b"".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+                    for k, v in fields.items())
+    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.{ext}\"\r\n"
+             f"Content-Type: {mime}\r\n\r\n".encode() + audio + f"\r\n--{boundary}--\r\n".encode())
+    req = urllib.request.Request(url, body, {**headers, "Accept": "application/json",
+                                             "Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             if res.status != 200:
                 return None
             data = json.loads(res.read(1024 * 1024).decode("utf-8"))
@@ -68,6 +68,28 @@ def transcribe(audio, mime):
         return None
     text = re.sub(r"\s+", " ", re.sub(r"\([^)]{0,40}\)", " ", text)).strip()   # drop "(musiqi)"-style tags
     return text[:300] or None
+
+
+def transcribe(audio, mime):
+    """Azerbaijani speech to text. OpenAI (gpt-4o-transcribe) when OPENAI_API_KEY is set, ElevenLabs Scribe
+    otherwise or when OpenAI does not answer. Returns the text or None. Audio is not stored or logged."""
+    mime = (mime or "").split(";")[0].strip().lower()
+    ext = AUDIO_TYPES.get(mime)
+    if not ext or not (1000 <= len(audio) <= MAX_AUDIO):
+        return None
+    if _openai_key():
+        text = _multipart(OPENAI_STT_API, {"Authorization": "Bearer " + _openai_key()},
+                          {"model": os.environ.get("OPENAI_STT_MODEL", "gpt-4o-transcribe"), "language": "az",
+                           "response_format": "json",
+                           "prompt": "Azərbaycan dili. Mobil operator: GB, MB, AZN, manat, paket, tarif, balans, pulqabı."},
+                          audio, ext, mime, 15)
+        if text:
+            return text
+    if _key() and os.environ.get("ELEVENLABS_STT", "1") != "0":
+        return _multipart(STT_API, {"xi-api-key": _key()},
+                          {"model_id": os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2"), "language_code": "az",
+                           "tag_audio_events": "false"}, audio, ext, mime, 20)
+    return None
 
 
 def speech_text(text):
