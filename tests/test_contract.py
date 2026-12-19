@@ -376,6 +376,15 @@ class Contract(unittest.TestCase):
         self.assertIn("LINE-03", self.result["source_ids"])
         self.buys(0)
 
+    def test_one_money_format(self):
+        import re
+        self.start("standard")
+        for q in ("3 GB tarif ilə 3 GB paket arasında fərq nədir?","Balansıma 10 manat yüklə","12 GB paket var?",
+                  "DigiMax tarifləri haqqında məlumat ver","Kinon nədir?","3 GB al"):
+            reply=self.ask(q)
+            self.assertIsNone(re.search(r"(?<![\d,.])\d+\s*AZN", reply), (q, reply))
+        self.assertIn("8,00 AZN", self.ask("3 GB tarif ilə 3 GB paket arasında fərq nədir?"))
+
     def test_parallel_replay(self):
         self.quote()
         t=self.store.turn(self.sid,"Bəli")

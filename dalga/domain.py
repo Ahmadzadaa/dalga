@@ -83,7 +83,15 @@ class Answer:
             raise ValueError("Unknown citation or empty reply")
 
     def public(self):
-        return {"reply": self.reply, "source_ids": self.sources}
+        return {"reply": money_style(self.reply), "source_ids": self.sources}
+
+
+# One money format in every reply: KB sections write "9 AZN", generated text "9,00 AZN".
+WHOLE_AZN = re.compile(r"(?<![\d,.])(\d+)(?=\s*AZN)")
+
+
+def money_style(text):
+    return WHOLE_AZN.sub(r"\1,00", text)
 
 
 def excerpts(*ids, lead=""):

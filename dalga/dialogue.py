@@ -264,7 +264,7 @@ def recommend(t, a, st, rid, old):
         text += " Əsas tarifiniz dəyişmir."
         ids.append("GEN-01")
         if twin and (NO_MOVE.search(t) or has("ucuz|ferq|muqayise|manat")):
-            text+=f" {KB[twin[0]]['title']} isə {twin[3]} günlük {money(twin[2]).replace(',00','')}-lik tarifdir."
+            text+=f" {KB[twin[0]]['title']} isə {twin[3]} günlük {money(twin[2])}-lik tarifdir."
             ids.append(twin[0])
     if has("yenilen") and has("pulqab|cuzdan"):
         text+=" Pulqabına razılıq yenilənməyə aid deyil."
