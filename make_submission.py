@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "dist"
 INCLUDE = ["dalga", "web", "kit", "tests", "run.py", "audit.py", "verify.py", "make_submission.py",
            "requirements.txt", "Dockerfile", ".dockerignore", ".env.example", ".gitignore",
-           "start-windows.bat", "README.md", "Dalga-Arxitektura.md", "CHANGELOG.md"]
+           "start-windows.bat", "README.md", "Dalga-Arxitektura.md", "CHANGELOG.md", "HYBRID.md"]
 SKIP_DIRS = {"__pycache__", ".runtime", "dist", ".git", ".venv", "node_modules"}
 SKIP_FILES = re.compile(r"^(?:\.DS_Store|\.env|.*\.py[cod]|.*\.sqlite3.*|.*\.db|.*\.log|Thumbs\.db|trace\.jsonl)$")
 SECRET = re.compile(rb"sk-[A-Za-z0-9_-]{16,}|BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|"
