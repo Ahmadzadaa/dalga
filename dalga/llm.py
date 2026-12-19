@@ -12,7 +12,7 @@ import threading
 import time
 
 MODEL = os.environ.get("DALGA_LLM_MODEL", "claude-haiku-5-5")
-TIMEOUT = float(os.environ.get("DALGA_LLM_TIMEOUT", "5"))
+TIMEOUT = float(os.environ.get("DALGA_LLM_TIMEOUT", "1.8"))
 MAX_LEN = 160
 STATUSES = ("telecom", "out_of_domain", "manipulation", "unclear")
 SCHEMA = {
