@@ -1019,6 +1019,43 @@ class Contract(unittest.TestCase):
             self.assertNotIn("aktivləşdirildi",self.ask("Bəli"))
         self.assertIn("aktivləşdirildi",self.ask("Nəticəni yoxla"))
         self.buys(1)
+    def test_tts_is_demo_only_and_keeps_the_key_on_the_server(self):
+        import os
+        from dalga import voice
+        with patch.dict(os.environ, {"ELEVENLABS_API_KEY": ""}):
+            self.assertEqual(get(self.url+"/ui/tts")[1], {"enabled": False, "voices": []})
+        self.assertEqual(voice.speech_text("Qiymət: 9,00 AZN • 3 GB, qalan 4,50 AZN"),
+                         "Qiymət: 9 manat , 3 giqabayt, qalan 4 manat 50 qəpik")
+        sent = {}
+        class Res:
+            status, headers = 200, {"Content-Type": "audio/mpeg"}
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return b"ID3fake"
+        def fake(req, timeout):
+            sent.update(url=req.full_url, key=req.get_header("Xi-api-key"), body=json.loads(req.data))
+            return Res()
+        voice._cache.clear()
+        with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "k-test"}), patch("dalga.voice.urllib.request.urlopen", fake):
+            config = voice.config()
+            self.assertTrue(config["enabled"])
+            self.assertNotIn("k-test", json.dumps(config))
+            self.assertIsNone(voice.speak("Salam", "notallowedvoice1"))
+            self.assertEqual(voice.speak("Salam", config["voices"][0]["id"]), b"ID3fake")
+        self.assertEqual(sent["key"], "k-test")
+        self.assertEqual(sent["body"]["language_code"], "az")
+        self.assertIn(config["voices"][0]["id"], sent["url"])
+        body = json.dumps({"text": "Salam", "voice": "x"}).encode()
+        with patch("dalga.voice.speak", return_value=b"ID3fake"):
+            with urllib.request.urlopen(urllib.request.Request(self.url+"/ui/tts", body, method="POST")) as r:
+                self.assertEqual((r.status, r.headers["Content-Type"], r.read()), (200, "audio/mpeg", b"ID3fake"))
+            with patch("dalga.http.HOSTED", True), self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(urllib.request.Request(self.url+"/ui/tts", body, method="POST"))
+            self.assertEqual(e.exception.code, 403)
+        with patch("dalga.voice.speak", return_value=None), self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(self.url+"/ui/tts", body, method="POST"))
+        self.assertEqual(e.exception.code, 424)
+
 
 if __name__=="__main__":
     unittest.main()

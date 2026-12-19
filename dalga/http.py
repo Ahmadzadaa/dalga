@@ -9,6 +9,7 @@ import urllib.parse
 from .domain import KB, ROOT, catalog, helpdesk, public_account
 from .engine import dump
 from .gateway import Account, call
+from . import voice
 
 FIXTURES = set(json.loads((ROOT/"kit/accounts.json").read_text(encoding="utf-8")))
 PUBLIC = {"/": ("index.html","text/html"), "/ui.js": ("ui.js","text/javascript"),
@@ -17,7 +18,7 @@ LOCKS = [threading.Lock() for _ in range(128)]
 HOSTED = os.environ.get("DALGA_HOSTED")=="1"
 # Only the hosted demo UI is limited (local rehearsals and audits are not). /chat, the evaluator's
 # contract, is never throttled.
-DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60)}   # (requests, seconds) per client
+DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60), "tts": (30, 300)}   # (requests, seconds) per client
 DEMO_MAX = 300   # characters per demo UI message; /chat keeps its own contract limit
 
 
@@ -104,6 +105,29 @@ class App:
         return {**line, "sources": [{"id": i, "title": KB[i]["title"], "text": KB[i]["text"]}
                                     for i in line["sources"] if i in KB]}
 
+    def client(self, env):
+        # Behind a hosting proxy the client address arrives in X-Forwarded-For.
+        fwd = env.get("HTTP_X_FORWARDED_FOR","") if HOSTED else ""
+        return (fwd.split(",")[0].strip() or env.get("REMOTE_ADDR",""))[:64]
+
+    def speak(self, env):
+        """Demo UI "Dinlə": one reply read aloud by ElevenLabs. Never part of /chat; the key stays on the server."""
+        if HOSTED and env.get("HTTP_SEC_FETCH_SITE") != "same-origin":
+            return "403 Forbidden","application/json",b'{"error":"forbidden"}'
+        length = int(env.get("CONTENT_LENGTH") or "0")
+        if not (0<length<=8192):
+            raise ValueError()
+        d = json.loads(env["wsgi.input"].read(length).decode("utf-8-sig"))
+        if not (isinstance(d,dict) and isinstance(d.get("text"),str) and isinstance(d.get("voice"),str)
+                and 0<len(d["text"].strip())<=1200):
+            raise ValueError()
+        if HOSTED and not self.allowed(self.client(env), "tts"):
+            return "429 Too Many Requests","application/json",b'{"error":"busy"}'
+        audio = voice.speak(d["text"], d["voice"])
+        if not audio:
+            return "424 Failed Dependency","application/json",b'{"error":"tts_unavailable"}'
+        return "200 OK","audio/mpeg",audio
+
     def route(self, env):
         path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
         if method=="GET" and path in PUBLIC:
@@ -115,6 +139,10 @@ class App:
             return catalog()
         if method=="GET" and path.startswith("/ui/trace/"):
             return self.trace(env, path[len("/ui/trace/"):])
+        if method=="GET" and path=="/ui/tts":
+            return voice.config()
+        if method=="POST" and path=="/ui/tts":
+            return self.speak(env)
         if method!="POST" or path not in ("/chat","/demo"):
             return "404 Not Found","text/plain",b"Not found"
         # Content-Type is not required: the body is parsed as JSON whatever the header says.
@@ -124,10 +152,7 @@ class App:
         d = json.loads(env["wsgi.input"].read(length).decode("utf-8-sig"))
         if not isinstance(d,dict): raise ValueError()
         if path=="/demo":
-            # Behind a hosting proxy the client address arrives in X-Forwarded-For.
-            fwd = env.get("HTTP_X_FORWARDED_FOR","") if HOSTED else ""
-            client = (fwd.split(",")[0].strip() or env.get("REMOTE_ADDR",""))[:64]
-            if HOSTED and not self.allowed(client, "turn" if d.get("handle") else "start"):
+            if HOSTED and not self.allowed(self.client(env), "turn" if d.get("handle") else "start"):
                 return "429 Too Many Requests","application/json",b'{"error":"busy"}'
             return self.practice(d)
         if not valid(d): raise ValueError()
@@ -155,9 +180,9 @@ class App:
                 code,mime,body = "200 OK","application/json",dump(fallback()).encode()
             else:
                 code,mime,body = "400 Bad Request","application/json",b'{"error":"invalid_request"}'
-        start(code,[("Content-Type",mime+"; charset=utf-8"),("Content-Length",str(len(body))),
+        start(code,[("Content-Type",mime if mime.startswith("audio/") else mime+"; charset=utf-8"),("Content-Length",str(len(body))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
-                    ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+                    ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob:"),
                     ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(), geolocation=()"),
                     *([("Strict-Transport-Security","max-age=31536000")] if HOSTED else [])])
         return [body]

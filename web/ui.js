@@ -636,8 +636,49 @@ function answer(d){
     stack.append(srcLine(d.evidence.map(e => e.id)));
   }
   if (d.restart) stack.append(h("button.btn.small.offer", {on: {click: () => restart()}}, icon("refresh"), "Yeni söhbət aç"));
+  if (TTS.on && d.reply) stack.append(listenButton(d.reply));
   if (d.trace_id) stack.append(whyPanel(d.trace_id));
   return h("div.msg.bot", null, mascot(), stack);
+}
+// Optional "Dinlə": the server reads a reply aloud (ElevenLabs). Shown only when the server has a key.
+const TTS = {on: false, audio: null, btn: null, url: ""};
+async function ttsInit(){
+  try {
+    const r = await fetch("/ui/tts"), c = await r.json();
+    if (!c.enabled || !c.voices?.length) return;
+    const pick = $("voicePick"), saved = localStorage.getItem("dalga.voice");
+    for (const v of c.voices) pick.append(h("option", {value: v.id, text: v.label}));
+    if (c.voices.some(v => v.id === saved)) pick.value = saved;
+    pick.addEventListener("change", () => { localStorage.setItem("dalga.voice", pick.value); ttsStop(); });
+    pick.hidden = false;
+    TTS.on = true;
+  } catch { /* no voice, the chat works the same */ }
+}
+function ttsStop(){
+  if (TTS.audio){ TTS.audio.pause(); TTS.audio = null; }
+  if (TTS.url){ URL.revokeObjectURL(TTS.url); TTS.url = ""; }
+  if (TTS.btn){ TTS.btn.classList.remove("on", "wait"); TTS.btn.lastChild.textContent = "Dinlə"; TTS.btn.firstChild.replaceWith(icon("speaker")); TTS.btn = null; }
+}
+function listenButton(text){
+  const b = h("button.listen", {type: "button", "aria-label": "Cavabı səsli dinlə"}, icon("speaker"), h("span", {text: "Dinlə"}));
+  b.addEventListener("click", async () => {
+    if (TTS.btn === b){ ttsStop(); return; }
+    ttsStop();
+    TTS.btn = b; b.classList.add("wait"); b.lastChild.textContent = "Hazırlanır…";
+    try {
+      const r = await fetch("/ui/tts", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text, voice: $("voicePick").value})});
+      if (!r.ok || TTS.btn !== b) throw new Error();
+      TTS.url = URL.createObjectURL(await r.blob());
+      TTS.audio = new Audio(TTS.url);
+      TTS.audio.addEventListener("ended", ttsStop);
+      b.classList.remove("wait"); b.classList.add("on"); b.lastChild.textContent = "Dayandır"; b.firstChild.replaceWith(icon("stop"));
+      await TTS.audio.play();
+    } catch {
+      if (TTS.btn === b){ ttsStop(); b.lastChild.textContent = "Səs alınmadı"; setTimeout(() => { if (TTS.btn !== b) b.lastChild.textContent = "Dinlə"; }, 2500); }
+    }
+  });
+  return b;
 }
 // F5: "Niyə bu cavab?" reads the internal audit line (intent, rule, checks, sources). Loaded on first open.
 function whyPanel(id){
@@ -791,7 +832,8 @@ async function boot(){
   for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => go(b.dataset.go));
   $("fab").addEventListener("click", () => openChat());
   $("chatClose").addEventListener("click", closeChat);
-  $("chatReset").addEventListener("click", () => restart());
+  $("chatReset").addEventListener("click", () => { ttsStop(); restart(); });
+  ttsInit();
   $("modal").addEventListener("click", e => { if (e.target === $("modal")) closeSheet(); });
   $("compose").addEventListener("submit", e => { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("input", grow);

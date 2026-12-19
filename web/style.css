@@ -475,3 +475,9 @@ textarea::placeholder{color:#9a96a8}
 .whybody{margin-top:6px;padding:8px 10px;border-radius:10px;background:#ffffff0a;border:1px solid #ffffff14;display:grid;gap:4px}
 .whyrow{display:flex;gap:8px;justify-content:space-between}.whyrow b{font-weight:700;text-align:right;word-break:break-word}
 .whysrc{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}.whysrc .src{cursor:help}
+.voicepick{margin-left:auto;height:34px;max-width:96px;padding:0 8px;border-radius:17px;background:#5c48a7b3;border:1px solid #7a63d4;color:#fff;font:inherit;font-size:13px}
+.voicepick option{color:#222}
+.listen{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:5px 11px;border-radius:14px;font-size:12px;font-weight:700;color:var(--muted);background:#7a63d41f;border:1px solid #7a63d455;align-self:flex-start}
+.listen svg{width:15px;height:15px;stroke-width:2}
+.listen.on{color:#fff;background:#7a63d4}
+.listen.wait{opacity:.7}
