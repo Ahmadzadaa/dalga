@@ -163,10 +163,13 @@ class Contract(unittest.TestCase):
         self.buys(1)
 
     def test_changed_budget(self):
+        # The old 9 AZN quote dies. "Bəli" may only approve the new quote shown inside the budget.
         self.quote()
-        self.ask("Büdcəm indi 8 manatdır")
+        self.assertIn("ləğv edildi", self.ask("Büdcəm indi 8 manatdır"))
+        self.assertEqual(self.result["source_ids"][0], "NET-09")
         self.ask("Bəli")
-        self.buys(0)
+        self.buys(1)
+        self.assertIn("NET-09", self.result["source_ids"])
 
     def test_wallet_denial(self):
         for phrase in ("Pulqabıma toxunma","Sadəcə mobil balansdan, pulqabından tutma","Yalnız mobil balansdan"):
@@ -323,6 +326,28 @@ class Contract(unittest.TestCase):
         reply = self.ask("İnternetim işləmir, telefonu söndürüb yandırdım, yenə də olmur")
         self.assertIn("Xəttiniz açıqdır", reply)
         self.assertIn("Operator", reply)
+
+    def test_lower_budget_requotes_within_it(self):
+        self.quote()
+        reply=self.ask("Əslində 5 manatdan çox xərcləmək istəmirəm")
+        self.assertIn("ləğv edildi", reply)
+        self.assertEqual(self.result["source_ids"][0], "NET-09")
+        self.ask("Bəli")
+        self.buys(1)
+        self.assertIn("2,00 AZN", self.result["reply"])
+
+    def test_subscription_cancel_hint(self):
+        self.start("standard")
+        self.ask("Hər gün 0,35 AZN tutulur. Xərci araşdır.")
+        reply=self.ask("Birincini ləğv et")
+        self.assertIn("stop oyun", reply)
+        self.assertIn("Heç nə ləğv edilməyib", reply)
+        self.assertIn("NET-29", (self.ask("Paketi ləğv et"), self.result["source_ids"])[1])
+
+    def test_direct_lead_sentences(self):
+        self.start("standard")
+        self.assertTrue(self.ask("3 GB tarif ilə 3 GB paket arasında fərq nədir?").startswith("Fərq: DigiMax 3 GB 14 günlük 8,00 AZN"))
+        self.assertTrue(self.ask("Balansıma 10 manat yüklə").startswith("Balansı buradan artıra bilmirəm"))
 
     def test_parallel_replay(self):
         self.quote()

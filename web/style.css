@@ -1,6 +1,6 @@
 :root{
 --sb:50px;--bg:#100e20;--bg2:#1c1a31;--card:#262340;--card2:#2f2b4d;--line:#ffffff14;
---text:#f5f3ff;--muted:#aaa5c8;--dim:#807b9f;--violet:#8a6cff;--grad:linear-gradient(95deg,#5b3cf2,#8f3fdc);
+--text:#f5f3ff;--muted:#aaa5c8;--dim:#9b96bd;--violet:#8a6cff;--grad:linear-gradient(95deg,#5b3cf2,#8f3fdc);
 --green:#3ccf8e;--red:#ff5d73;--amber:#ffb547;--blue:#4f6bff;--teal:#2bc6b4;
 font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,Roboto,Arial,sans-serif;
 color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;color-scheme:dark}
@@ -82,6 +82,7 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse 60% 5
 .srcline{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
 .src{font-size:11.5px;font-weight:700;padding:5px 9px;border-radius:9px;background:#ffffff0e;color:#c8bfff;border:1px solid #ffffff14;transition:background .15s}
 .src:hover{background:#8a6cff33}
+.src{display:inline-flex;gap:6px;align-items:baseline;max-width:100%}.src b{font-weight:800}.src span{font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .banner{display:flex;gap:10px;align-items:flex-start;padding:14px 16px;border-radius:20px;background:#ece2ff;color:#5a2fc0;font-size:14px;line-height:1.45;font-weight:500}
 .banner svg{margin-top:1px}
 .banner.bad{background:#ffe2e6;color:#a91d37}
@@ -310,7 +311,7 @@ textarea{flex:1;resize:none;outline:0;max-height:120px;padding:9px 4px;font-size
 textarea::placeholder{color:#8f8aae}
 #send{width:42px;height:42px;border-radius:50%;background:var(--grad);display:grid;place-items:center;flex:none;transition:filter .15s}
 #send:disabled{filter:grayscale(1) brightness(.7)}
-.fine{display:flex;gap:5px;justify-content:center;align-items:center;font-size:10.5px;color:var(--dim);text-align:center;padding:2px 16px calc(10px + env(safe-area-inset-bottom))}
+.fine{display:flex;gap:5px;justify-content:center;align-items:center;font-size:11.5px;color:var(--dim);text-align:center;padding:2px 16px calc(10px + env(safe-area-inset-bottom))}
 .fine svg{width:13px;height:13px}
 
 /* Bottom sheet, toast, confetti */

@@ -33,7 +33,24 @@ MONTHLY = [
 ]
 
 
-def explain(t):
+def cancel_hint(t, state):
+    """Follow-up on a listed subscription: how to stop it. Nothing is cancelled from here."""
+    hits = state.get("charges") or []
+    if not hits:
+        return None
+    named = [r for r in hits if norm(r[0]) in t]
+    i = 1 if "ikinci" in t else -1 if "sonuncu" in t else 0
+    pick = named[:1] or ([hits[i]] if "birinci" in t or "ikinci" in t or "sonuncu" in t or len(hits) == 1 else [])
+    if not pick:
+        return Answer("Hansı xidməti dayandırmaq istəyirsiniz? " +
+                      ", ".join(f"“{r[0]}”" for r in hits) + ". Burada heç nəyi ləğv etmirəm.", [], "clarify")
+    name, phone, sms, keys = pick[0]
+    return Answer(f"Buradan ləğv edə bilmirəm. {name} xidmətini dayandırmaq üçün {phone} nömrəsinə “{sms}” "
+                  "göndərin. Əvvəlcə tutulma barədə gələn SMS-də xidmətin adının eyni olduğunu yoxlayın. "
+                  "Heç nə ləğv edilməyib.", [*keys.split(), "HP-01"], "info")
+
+
+def explain(t, state=None):
     q = amount(t)
     if not q:
         return Answer("Hər dəfə nə qədər tutulur? Məbləği və tezliyi yazın, məsələn, gündə 35 qəpik.")
@@ -44,6 +61,8 @@ def explain(t):
     hits = [r for r in (DAILY if daily else MONTHLY) if r[0]==q]
     named = [r for r in hits if norm(r[1]) in t or r[2] in t.split()]
     hits = named or hits
+    if state is not None:
+        state["charges"] = [list(r[1:]) for r in hits]
     span = "30 gün" if daily else "12 ay"
     total = q * (30 if daily else 12)
     intro = (f"Eyni məbləğ {when} bir dəfə tutulsa, {span} ərzində xərciniz "

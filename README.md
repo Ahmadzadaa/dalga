@@ -18,7 +18,7 @@ Windows-da `py -3 run.py` və ya `start-windows.bat`, macOS və Linux-da `python
 - **Yeni söhbət** sıfırdan yeni sınaq hesabı açır. 3 GB seçin, pulqabından imtina edin və “Bəli” yazın. Heç nə tutulmamalıdır.
 - **94% istifadə** hesabında 3 GB aktivləşdirmək istəyin. Eyni addımı **95% istifadə** hesabında təkrarlayın.
 - **Ödəniş cavabı itir** rejimində təsdiqdən sonra sistem qəbzi yoxlayır. İlk HTTP cavabının itməsi ikinci alış yaratmır.
-- **Xərc analizi** panelində 0,35 AZN və gündəlik tezliyi seçin. 30 günlük məbləği və iki ehtimalı görəcəksiniz. Dar ekranda hesab paneli yuxarıdakı düymə ilə açılır.
+- **Xərc analizi** vərəqində (Əsas ekran və ya Daha çox) 0,35 AZN və gündəlik tezliyi seçin. 30 günlük məbləği və iki ehtimalı görəcəksiniz. Sonra “Birincini ləğv et” yazın: köməkçi dayandırma kodunu göstərir, özü heç nəyi ləğv etmir.
 - Mənbə koduna klikləyərək orijinal bölməni oxuyun. Səhifəni yeniləmək yeni demo hesabı açır.
 
 ## Yoxlama

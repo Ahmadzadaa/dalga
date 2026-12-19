@@ -2,12 +2,16 @@
 import re
 from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk
 from .retrieval import INDEX
-from .charges import explain
+from .charges import cancel_hint, explain
 
 def support(t, a, state, intent):
     def has(pattern):
         return re.search(pattern, t) is not None
 
+    if state.get("charges") and has(r"legv|dayandir|stop|sondur|abuneliyi (?:bitir|kes)|cix") and not has("paket|internet|tarif|rominq"):
+        hint = cancel_hint(t, state)
+        if hint:
+            return hint
     if has(r"pulqab|wallet|cuzdan") and has("novbeti|gelecek|yenilen|hemişe|her defe"):
         return excerpts("HP-05")
     if has("balans oyunu|sms balans oyunu|sms balans oyun"):
@@ -18,7 +22,7 @@ def support(t, a, state, intent):
     if (has(r"xerci ara|xerc anal|tutulur|tutulub|pul (?:cix|ged|tut)|silinir|cixilir|cixir|kesilir")
             and (has(r"her gun|her ay|gundelik|gunluk|gunde|ayliq|ayda|abune|xerci ara|xerc anal") or amount(t) is not None)
             and not has("yenilen|paket|tarif")):
-        return explain(t)
+        return explain(t, state)
     if has(r"(?:alinmadi|komek etmedi|duzelmedi|problem qal|yen[eə] de olmur|hele de olmur|hell olmadi|islemir hele)"):
         if state.get("topic") == "roam":
             return excerpts("ROAM-03","SUP-01",lead="Dəstək üçün xülasə — “Xaricdə şəbəkəni əl ilə seçdim, əlaqə hələ də yoxdur.”")
@@ -118,7 +122,9 @@ def support(t, a, state, intent):
         if has("yukledim|yuklemisem|kosk|catma|gorsen|otur|eks olun|minimum|en azi|elektron|onlayn|odenis etdim|gelme"):
             state["issue"] = "Ödənişdən sonra balansım yenilənməyib. Yoxlamağınızı xahiş edirəm."
             return excerpts("PAY-03","SUP-01")
-        return excerpts("PAY-04","HP-01")
+        lead = "Balansı buradan artıra bilmirəm, bunu özünüz edə bilərsiniz." if has(
+            r"\byukle\b|yukleyin|yukleyersen|artir\b|artirin|doldur") else ""
+        return excerpts("PAY-04","HP-01",lead=lead)
     if intent=="network" or has(r"rominq|rouminq|roming|roaming|xaric|sefer|turkiye|gurcustan|dubay|almanya|iran\b|rusiya|avropa|italiya|basqa olke|olkede|xaricde|terefdas operator") or (
         state.get("topic")=="roam" and has(r"\bmb\b|sebeke|sms|burada|el ile|qiymet|bes orada|operatoru")):
         state["topic"]="roam"

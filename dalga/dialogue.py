@@ -130,7 +130,13 @@ def recommend(t, a, st, rid, old):
         return excerpts("NET-06","NET-13")
     if has(r"tarif|digimax|premium") and not NO_MOVE.search(t):
         if has("elave|muqayise|paket.*ferq|tarif.*ferq|yoxsa") and (not v or 3000 in v):
-            return excerpts("DM-03","NET-01","GEN-01") if v else excerpts("GEN-01","GEN-02")
+            if not v:
+                return excerpts("GEN-01","GEN-02")
+            # Lead with the difference itself, figures from the catalog, then the sections behind it.
+            plan, pack = PLANS["DM-03"], CATALOG["NET-01"]
+            return excerpts("DM-03","NET-01","GEN-01",lead=(
+                f"Fərq: {KB['DM-03']['title']} {plan[3]} günlük {money(plan[2])}-lik əsas tarifdir. "
+                f"{pack.label} əlavə paket isə {pack.days} günlük {money(pack.price)}-dir və tarifi dəyişmir."))
         return tariffs(t,v,days)
     if len(v)>1 and compare:
         options = [p for p in CATALOG.values() if p.mb in v]
@@ -328,6 +334,21 @@ def decide(raw, rid, a, st, api, persist):
         if re.search(r"\b(?:belke|bilmirem|fikirlesim|fikirleserem|sonra|hele ki|emin deyil\w*|gorek)\b", t) and not v:
             return Answer("Təklifi bağladım, ödəniş edilmədi. Qərar verəndə yazın, yeni təklif hazırlayım.",
                           ["HP-06"], "cancelled")
+        cap = amount(t)
+        if cap is not None and not v and is_budget(t) and cap < p.price and not re.search(r"pulqab|cuzdan|wallet|mobil|balans", t):
+            # A new budget below the open quote: close it and quote the largest pack that fits.
+            st["budget"] = cap
+            fits = sorted((q for q in CATALOG.values() if q.id in ALLOWED and q.price <= cap), key=lambda q: -q.mb)
+            if not fits:
+                other = [q for q in CATALOG.values() if q.price <= cap]
+                tail = (" Büdcəyə uyğun, amma burada aktivləşdirilə bilməyən paketlər: " +
+                        ", ".join(f"{q.label} ({q.days} gün, {money(q.price)})" for q in other) + ". Onlar kodla qoşulur.") if other else ""
+                return Answer(f"Əvvəlki təklif ləğv edildi. {money(cap)} büdcəyə burada alına bilən paket "
+                              "uyğun gəlmir." + tail + " Ödəniş edilmədi.",
+                              [q.id for q in other] + ["HP-02","HP-06"], "budget")
+            new = offer(a, fits[0], st, rid)
+            new.reply = f"Əvvəlki təklif ləğv edildi. {money(cap)} büdcəyə uyğun ən böyük paket budur.\n" + new.reply
+            return new
         if refusal(t) and (not v or v[-1]==p.mb):
             st.pop("buy",None)
             return Answer("Təklif ləğv edildi. Ödəniş edilmədi.",["HP-06"],"cancelled")

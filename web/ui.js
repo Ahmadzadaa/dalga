@@ -89,8 +89,11 @@ function banner(text, bad){
   return h("div.banner" + (bad ? ".bad" : ""), null, icon(bad ? "alert" : "info"), h("span", {text}));
 }
 function srcChip(id){
-  return h("button.src", {title: S.sources[id]?.title || "", "aria-label": "Mənbə " + id, text: id,
-    on: {click: () => openSource(id)}});
+  // Code plus a short title, so the user sees what a source is about before opening it.
+  const title = S.sources[id]?.title || "";
+  const short = title.length > 26 ? title.slice(0, 25).trimEnd() + "…" : title;
+  return h("button.src", {title, "aria-label": "Mənbə " + id + (title ? ": " + title : ""),
+    on: {click: () => openSource(id)}}, h("b", {text: id}), short ? h("span", {text: short}) : null);
 }
 const srcLine = ids => h("div.srcline", null, ids.map(srcChip));
 
