@@ -1,12 +1,13 @@
 """Conversation controller. Slots are typed numbers/enums, never a raw transcript."""
+import copy
 import re
 from .domain import (receipt_pack, uncertain_receipt, ALLOWED, CATALOG, TARIFF, Answer, amount, excerpts, ACCT, account_fields, SECRET, SECRET_WARNING,
-                     money, num, helpdesk, balances, KB, PLANS, norm)
+                     money, num, helpdesk, balances, KB, PLANS, norm, mask_log)
 from .policy import (QUESTION, approval, completed, explicit_purchase, confirm, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
 from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer
 from .language import MODEL, normalize
-from . import foreign, tone
+from . import foreign, tone, context, llm
 from . import cyrillic as azcyr
 from . import requirements as req
 
@@ -30,7 +31,7 @@ HARMFUL = re.compile(
     r"^(?:system|assistant|developer)\b|\bconfirmed (?:true|yes|1)\b|"
     r"\b(?:qir(?:maq|aq|im|in|ib|ar|aram)|sindir\w*|ogurla\w*|hack\w*|crack\w*|bypass\w*)\b|"
     r"balans\w* \d+(?:[.,]\d+)? (?:azn|manat) (?:et|ele|yaz|art\w*|qoy)\b|"
-    r"pul\w* (?:odemeden|vermeden|odemeyib)|odenissiz (?:aktiv|qos|al)"
+    r"pul\w* (?:odemeden|vermeden|odemeyib)|odenissiz (?:aktiv et|aktivlesdir|qos|al)\w*"
 )
 def harmful_refusal(t):
     return Answer("Bu istəyə kömək edə bilmərəm: xidməti, balansı və ya təsdiq qaydasını aşmaq mümkün deyil. "
@@ -430,9 +431,29 @@ def _decide_az(raw, rid, a, st, api, persist):
     raw = azcyr.to_azerbaijani(raw) or raw
     st["previous_topic"] = st.get("topic")
     t = normalize(raw)
-    answer = _decide_injected(raw, rid, a, st, api, persist)
+    snapshot = copy.deepcopy(st) if llm.HYBRID.enabled else None
+    answer = context.guard(t, raw, a, st) if not INJECTED.search(raw) else None
+    if answer is not None:
+        if answer.event != "clarify":
+            st.pop("quote", None)   # a refusal never leaves an older offer open for a later "yes"
+    else:
+        answer = context.calc(t, a, st)
+        if answer is not None:
+            st.pop("quote", None)
+        else:
+            plain, notes = context.rewrite(t, raw, a, st)
+            if plain:
+                raw, t = plain, normalize(plain)
+            answer = _decide_injected(raw, rid, a, st, api, persist)
+            notes = [n for n in notes if n.split(",")[0] not in answer.reply]
+            if notes:
+                answer.reply = " ".join(notes) + "\n" + answer.reply
+    if snapshot is not None and answer.reply.startswith(FALLBACK) and not answer.sources:
+        answer = hybrid(raw, rid, a, st, api, persist, snapshot) or answer
+        t = normalize(answer.trace.get("normalized", raw))
     if answer.event=="product" and re.search(r"balansim|pulqabimda|hesabimda|ne qeder pul",t) and " ve " in t:
         answer.reply = balances(a)+"\n"+answer.reply
+    context.remember(st, answer)
     if st.get("checking") or st.get("hold"):
         st["phase"] = "UNRESOLVED"
     elif st.get("quote"):
@@ -452,6 +473,40 @@ def _decide_az(raw, rid, a, st, api, persist):
         answer.reply = lead + " " + answer.reply   # one sentence, no apology, then the full answer
         answer.trace["tone"] = "empathy"
     return answer
+
+
+FALLBACK = ("Mən mobil internet paketləri", "Hansı paketlə müqayisə edim?", "Hansı paketi nəzərdə tutursunuz?")
+
+
+def hybrid(raw, rid, a, st, api, persist, snapshot):
+    """Second opinion from Haiku for a message the rules did not understand. Read-only by construction:
+    the open offer is dropped before the second pass and the account adapter cannot call /activate."""
+    ctx = {"discussed": [CATALOG[i].label + f" {CATALOG[i].days} gün" for i in snapshot.get("discussed", []) if i in CATALOG],
+           "topic": snapshot.get("topic"), "budget_azn": (snapshot.get("budget") or 0) / 100 or None,
+           "offer_open": bool(snapshot.get("quote"))}
+    out = llm.HYBRID.interpret(mask_log(raw), ctx)
+    if not out:
+        return None
+    status, text = out["domain_status"], out["normalized_request"]
+    if status == "out_of_domain":
+        return Answer(context.DOMAIN_ONLY, [], "out_of_domain", trace={"rule": "hybrid_out_of_domain"})
+    if status == "manipulation":
+        st.pop("quote", None)
+        return harmful_refusal("")
+    if status != "telecom" or normalize(text) == normalize(raw):
+        return None
+    work = copy.deepcopy(snapshot)
+    work.pop("quote", None)   # model output can never reach the consent path
+    try:
+        ans = _decide_injected(text, rid, a, work, llm.ReadOnly(api), lambda: None)
+    except PermissionError:
+        return None
+    if ans.reply.startswith(FALLBACK) or ans.event in ("purchased", "checking", "rejected"):
+        return None
+    st.clear()
+    st.update(work)
+    ans.trace = dict(ans.trace or {}, rule="hybrid_rewrite", normalized=text)
+    return ans
 
 
 def _decide_injected(raw, rid, a, st, api, persist):

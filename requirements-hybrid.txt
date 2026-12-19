@@ -1,0 +1,2 @@
+# Optional: only for DALGA_HYBRID=1 (Claude Haiku interpreter). The rule engine needs none of this.
+anthropic==2.23.0
