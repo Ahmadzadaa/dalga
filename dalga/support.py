@@ -30,7 +30,7 @@ def support(t, a, state, intent):
     if (has(r"internet\w*|mobil data|\bnet\b") and has(r"islemir|qosulmur|acilmir|getmir|\bolmur|yoxdur") and
             not has(r"xaric|rominq|paket\w* (?:al|lazim)|\bgb\b|budce|manat")):
         return persistent_issue(t, a, state)
-    if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztelecom|optik internet|fiber|sim karti\w* it"):
+    if has(r"esim|e sim|dublikat|asan imza|yandex|kinon|aztele[ck]om|optik internet|fiber|sim karti\w* it"):
         if has("asan imza") and has("muddet|aktivlik|uzad") and not has("esim|e sim"):
             return excerpts("PAY-07")
         if has("esim|e sim"):
@@ -50,7 +50,7 @@ def support(t, a, state, intent):
                 return excerpts("ESIM-03")
             return excerpts("ESIM-01" if has("uygun|destek|eid") else "ESIM-02")
         prefix = ("YAN-" if has("yandex") else "KIN-" if has("kinon") else "FIB-" if
-                  has("aztelecom|optik internet|fiber") else "ID-" if has("asan imza") else "SIM-")
+                  has("aztele[ck]om|optik internet|fiber") else "ID-" if has("asan imza") else "SIM-")
         return retrieved(t, (prefix,))
     if has(r"prefiks|^0(?:50|51|10) |nomre dasin"):
         return excerpts("GEN-04")
@@ -238,6 +238,11 @@ def retrieved(t, prefixes=()):
     matches = INDEX.rank(t, prefixes)
     if matches and matches[0][0] >= (.16 if prefixes else .36):
         first = matches[0][1]
+        # A price question inside one product group: prefer a close section that states a price.
+        if prefixes and re.search(r"neceye|qiymet|nece manat|pullu|pulsuz|odenisli|haqq|ne qeder", t):
+            priced = [k for score, k in matches if score >= .7*matches[0][0] and "AZN" in KB[k]["text"]]
+            if priced:
+                first = priced[0]
         return excerpts(first)
     return Answer("Mən mobil internet paketləri, tariflər, balans, xəttin vəziyyəti və rominq üzrə kömək edə "
                   "bilərəm. Bu mövzularda nəyi öyrənmək istəyirsiniz?", [], "clarify")
