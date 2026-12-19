@@ -82,6 +82,14 @@ MODEL=IntentKNN()
 
 def normalize(s):
     t=norm(s.replace("₼"," manat ").replace("Premium+","premium plus ").replace("premium+","premium plus "))
+    t = re.sub(r"([a-z])\1{2,}",r"\1",t)
+    t = re.sub(r"\b(?:gigabayt|giqabayt|giga bayt|ce be|ci bi)\w*", "gb", t)
+    t = re.sub(r"\b(?:kontur|pul)\w* hara gedir", "pul cixir", t)
+    t = re.sub(r"\b(?:mb|internet\w*|net\w*) (?:qurtarib|qutarib|bitib)", "internet yoxdur", t)
+    t = re.sub(r"\b(?:price|cost)\b", "qiymet", t)
+    t = re.sub(r"\bweekly\b","heftelik",t)
+    t = re.sub(r"\bmonthly\b","ayliq",t)
+    t = re.sub(r"\b(?:data pack|bundle)\b","paket",t)
     # Longest first, so "on iki" is not read as "on 2". Only before a unit: "bir" alone stays a word.
     for word,n in (("iyirmi sekkiz",28),("on iki",12),("bir",1),("iki",2),("uc",3),("dord",4),("bes",5),
                    ("alti",6),("yeddi",7),("sekkiz",8),("doqquz",9),("on",10)):

@@ -1,6 +1,6 @@
 """Read-only service paths. Rules select sections, never compose unchecked numbers."""
 import re
-from .domain import Answer, KB, CATALOG, amount, balances, excerpts, helpdesk, money
+from .domain import receipt_pack, uncertain_receipt, Answer, KB, CATALOG, amount, balances, excerpts, helpdesk, money
 from .retrieval import INDEX
 from .charges import cancel_hint, explain
 
@@ -71,9 +71,11 @@ def account_read(t, a):
     has = lambda p: re.search(p, t) is not None
     if has(r"\bson (?:aldigim|alinan|alis\w*|aldiginiz)\b|\bne almisam\b"):
         r = a.get("last_receipt") or {}
-        if r.get("pack_id") in CATALOG:
-            p = CATALOG[r["pack_id"]]
-            return Answer(f"Son alış: {p.label}, {p.days} gün, {money(r.get('price_q', p.price))}.", [p.id, "HP-07"], "info")
+        if r:
+            p = receipt_pack(a)
+            if not p:
+                return uncertain_receipt()
+            return Answer(f"Son alış: {p.label}, {p.days} gün, {money(p.price)}.", [p.id, "HP-07"], "info")
         return Answer("Hesabda tamamlanmış alış qeydi yoxdur.", ["HP-07"], "info")
     if not has(MINE) or has(r"\bkec\w*|deyis\w*|muqayise|\bal\b|\bqos\b|qosun|legv|sondur|dayandir|nece (?:qosul|kec)|"
                             r"yenilenmesin|yenilenme\w* (?:dayan|bagla|sondur)|yanmasin|silinmesin|qalsin|istemirem"):

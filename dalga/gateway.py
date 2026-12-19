@@ -49,13 +49,13 @@ def call(url, data=None, token=None, timeout=3):
 
 
 def valid_account(a):
-    return (isinstance(a.get("account_id"),str) and bool(a["account_id"])
+    return (isinstance(a,dict) and isinstance(a.get("account_id"),str) and bool(a["account_id"])
             and all(type(a.get(k)) is int and a[k]>=0 for k in ("mobile_q","wallet_q","version"))
             and isinstance(a.get("tariff"),str) and re.fullmatch("[A-Z]{2,6}-[0-9]{2}",a["tariff"])
             and type(a.get("roaming_active")) is bool and a.get("line_status") in ("active","outgoing_blocked")
-            and (a.get("last_receipt") is None or isinstance(a["last_receipt"],dict))
+            and "last_receipt" in a and (a["last_receipt"] is None or isinstance(a["last_receipt"],dict))
             and isinstance(a.get("packs"),list) and all(
-                isinstance(p,dict) and p.get("pack_id") in ALLOWED and
+                isinstance(p,dict) and isinstance(p.get("pack_id"),str) and p["pack_id"] in ALLOWED and
                 type(p.get("auto_renew")) is bool and type(p.get("used_pct")) is int
                 and 0<=p["used_pct"]<=100 for p in a["packs"]))
 
@@ -84,5 +84,7 @@ class Account:
 
     def activate(self, body):
         # Never retried. Leave time for the GET that reconciles an unknown outcome.
+        if self._left()<5:
+            return 0, {}
         timeout = max(1.0, min(WRITE_TIMEOUT, self._left()-4))
         return call(self.base+"/activate", body, self._token, timeout=timeout)

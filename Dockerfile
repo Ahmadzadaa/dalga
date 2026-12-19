@@ -10,3 +10,4 @@ COPY run.py audit.py .
 USER dalga
 EXPOSE 8080
 CMD ["python","run.py"]
+HEALTHCHECK --interval=15s --timeout=4s --start-period=5s --retries=3 CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/health',timeout=3).close()"

@@ -493,6 +493,8 @@ class Contract(unittest.TestCase):
         self.assertIn("Təklif hələ qüvvədədir", r)
         self.buys(0)
         self.ask("Bəli")
+        self.buys(0)  # troubleshooting acknowledgement is not purchase authorization
+        self.ask("Paketi aktiv et")
         self.buys(1)
 
     def test_f2_handoff_summary(self):
