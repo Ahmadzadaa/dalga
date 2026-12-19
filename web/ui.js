@@ -713,6 +713,7 @@ function whyPanel(id){
 function lock(on){
   S.busy = on;
   $("send").disabled = on;
+  if ($("mic")) $("mic").disabled = on;
   $("chatReset").disabled = on;
   for (const b of document.querySelectorAll("#thread .act:not(.stale), .chip")) b.disabled = on;
 }
@@ -774,6 +775,7 @@ async function restart(){
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function send(text){
+  if (MIC.on) return;   // still listening: stop with 🎤 first, check the text, then send
   text = text.trim().slice(0, 300);   // same limit as the server (DEMO_MAX)
   if (S.busy || !text) return;
   if (!S.handle){ await start(); if (!S.handle) return; }
@@ -804,8 +806,10 @@ async function send(text){
     quiet();
     online(true);
     setAccount(d.account);
-    $("thread").append(answer(d));
+    const row = answer(d);
+    $("thread").append(row);
     if (d.event === "purchased") celebrate();
+    if (MIC.voiceTurn && TTS.on){ const l = row.querySelector(".listen"); if (l) l.click(); }
   } catch (err) {
     await wait(Math.max(0, 900 - (performance.now() - t0)));
     quiet();
@@ -817,10 +821,105 @@ async function send(text){
       ? "Söhbətin müddəti bitib. Yeni söhbət açın, hesab yenidən oxunacaq."
       : "Cavab alınmadı. Alışı təkrar göndərməyin: əvvəlcə hesabınızda paketin aktivləşib-aktivləşmədiyini yoxlayın."}));
   } finally {
+    MIC.voiceTurn = false;
     lock(false);
     scrollToRow(me);
     if (innerWidth > 520 && isOpen("chat")) $("input").focus({preventScroll: true});
   }
+}
+
+/* ---------- Voice input. Demo UI only: /chat is unchanged. ---------- */
+// Press 🎤, speak, press 🎤 again. The heard text goes into the message box and nothing is sent until the
+// person presses send, so a misheard word can never become a message, let alone confirm a purchase.
+// With an ElevenLabs key the server transcribes (Scribe, Azerbaijani); otherwise the browser's own
+// recognition (Chrome/Edge, az-AZ) is used.
+const MIC = {rec: null, on: false, voiceTurn: false, bySend: false, mode: "", media: null, chunks: [], timer: 0};
+function micStatus(t){ $("chatStatus").textContent = t || "Onlayn · sınaq rejimi"; }
+function micUi(on){
+  const b = $("mic");
+  MIC.on = on; b.classList.toggle("on", on);
+  b.setAttribute("aria-label", on ? "Dinləməni dayandır" : "Səsli mesaj");
+  $("send").disabled = on || S.busy;
+}
+function micFill(text){
+  text = (text || "").trim();
+  if (!text){ micStatus("Səs tanınmadı, yenidən cəhd edin"); return; }
+  const box = $("input");
+  box.value = (box.value.trim() ? box.value.trim() + " " : "") + text;
+  box.value = box.value.slice(0, 300); grow();
+  MIC.voiceTurn = true;
+  micStatus("Eşitdiyimi yoxlayın və “Göndər” basın");
+  box.focus({preventScroll: true});
+}
+async function micServerStart(){
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}}); }
+  catch { micStatus("Mikrofona icazə verilmədi"); return; }
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const rec = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
+  MIC.media = rec; MIC.chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) MIC.chunks.push(e.data); };
+  rec.onstop = async () => {
+    clearTimeout(MIC.timer);
+    stream.getTracks().forEach(t => t.stop());
+    micUi(false);
+    const blob = new Blob(MIC.chunks, {type: (rec.mimeType || type || "audio/webm").split(";")[0]});
+    if (blob.size < 1000){ micStatus("Səs çox qısa oldu, yenidən cəhd edin"); return; }
+    micStatus("Səs mətnə çevrilir…");
+    $("mic").disabled = true; $("send").disabled = true;
+    try {
+      const r = await fetch("/ui/stt", {method: "POST", headers: {"Content-Type": blob.type}, body: blob});
+      if (!r.ok) throw new Error(String(r.status));
+      micFill((await r.json()).text);
+    } catch { micStatus("Səs tanınmadı, yenidən cəhd edin"); }
+    finally { $("mic").disabled = S.busy; $("send").disabled = S.busy; }
+  };
+  rec.start(250);
+  micUi(true);
+  micStatus("Dinləyirəm… bitirəndə 🎤 yenidən basın");
+  MIC.timer = setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 60000);
+}
+function micBrowserStart(SR){
+  const rec = new SR();
+  rec.lang = "az-AZ"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;  // keeps listening through pauses
+  const before = $("input").value.trim();
+  let heard = "";
+  rec.onresult = e => {
+    heard = "";
+    for (const r of e.results) heard += (heard ? " " : "") + r[0].transcript.trim();
+    $("input").value = ((before ? before + " " : "") + heard).slice(0, 300); grow();
+  };
+  rec.onerror = e => micStatus(e.error === "not-allowed" ? "Mikrofona icazə verilmədi" : "Səs tanınmadı, yenidən cəhd edin");
+  rec.onend = () => {
+    micUi(false);
+    if (MIC.bySend){ MIC.bySend = false; micStatus(S.busy ? "yazır…" : ""); return; }
+    if (heard.trim()){ MIC.voiceTurn = true; micStatus("Eşitdiyimi yoxlayın və “Göndər” basın"); $("input").focus({preventScroll: true}); }
+    else if (!/^(Mikrofon|Səs)/.test($("chatStatus").textContent)) micStatus("Səs tanınmadı, yenidən cəhd edin");
+  };
+  MIC.rec = rec;
+  micUi(true);
+  micStatus("Dinləyirəm… bitirəndə 🎤 yenidən basın");
+  try { rec.start(); } catch { micUi(false); }
+}
+async function micInit(){
+  const b = $("mic");
+  if (!b) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let server = false;
+  try { server = !!(await (await fetch("/ui/tts")).json()).stt && !!window.MediaRecorder && !!navigator.mediaDevices; } catch {}
+  MIC.mode = server ? "server" : SR ? "browser" : "";
+  if (!MIC.mode) return;
+  b.hidden = false;
+  b.addEventListener("click", () => {
+    if (MIC.on){
+      if (MIC.mode === "server" && MIC.media?.state === "recording") MIC.media.stop();
+      else if (MIC.rec) MIC.rec.stop();
+      return;
+    }
+    if (S.busy) return;
+    ttsStop();
+    if (MIC.mode === "server") micServerStart(); else micBrowserStart(SR);
+  });
 }
 
 /* ---------- Wiring ---------- */
@@ -841,6 +940,7 @@ async function boot(){
   $("chatClose").addEventListener("click", closeChat);
   $("chatReset").addEventListener("click", () => { ttsStop(); restart(); });
   ttsInit();
+  micInit();
   $("modal").addEventListener("click", e => { if (e.target === $("modal")) closeSheet(); });
   $("compose").addEventListener("submit", e => { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("input", grow);

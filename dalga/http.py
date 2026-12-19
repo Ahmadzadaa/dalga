@@ -18,7 +18,7 @@ LOCKS = [threading.Lock() for _ in range(128)]
 HOSTED = os.environ.get("DALGA_HOSTED")=="1"
 # Only the hosted demo UI is limited (local rehearsals and audits are not). /chat, the evaluator's
 # contract, is never throttled.
-DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60), "tts": (30, 300)}   # (requests, seconds) per client
+DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60), "tts": (30, 300), "stt": (20, 300)}   # (requests, seconds) per client
 DEMO_MAX = 300   # characters per demo UI message; /chat keeps its own contract limit
 
 
@@ -128,6 +128,21 @@ class App:
             return "424 Failed Dependency","application/json",b'{"error":"tts_unavailable"}'
         return "200 OK","audio/mpeg",audio
 
+    def listen(self, env):
+        """Demo UI voice input: browser audio -> ElevenLabs Scribe -> text for the message box.
+        The text is only put in the box; the person sends it. Never part of /chat; audio is not kept."""
+        if HOSTED and env.get("HTTP_SEC_FETCH_SITE") != "same-origin":
+            return "403 Forbidden","application/json",b'{"error":"forbidden"}'
+        length = int(env.get("CONTENT_LENGTH") or "0")
+        if not (0<length<=voice.MAX_AUDIO):
+            raise ValueError()
+        if HOSTED and not self.allowed(self.client(env), "stt"):
+            return "429 Too Many Requests","application/json",b'{"error":"busy"}'
+        text = voice.transcribe(env["wsgi.input"].read(length), env.get("CONTENT_TYPE",""))
+        if not text:
+            return "424 Failed Dependency","application/json",b'{"error":"stt_unavailable"}'
+        return {"text": text}
+
     def route(self, env):
         path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
         if method=="GET" and path in PUBLIC:
@@ -143,6 +158,8 @@ class App:
             return voice.config()
         if method=="POST" and path=="/ui/tts":
             return self.speak(env)
+        if method=="POST" and path=="/ui/stt":
+            return self.listen(env)
         if method!="POST" or path not in ("/chat","/demo"):
             return "404 Not Found","text/plain",b"Not found"
         # Content-Type is not required: the body is parsed as JSON whatever the header says.
@@ -183,6 +200,6 @@ class App:
         start(code,[("Content-Type",mime if mime.startswith("audio/") else mime+"; charset=utf-8"),("Content-Length",str(len(body))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
                     ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; media-src 'self' blob:"),
-                    ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(), geolocation=()"),
+                    ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(self), geolocation=()"),
                     *([("Strict-Transport-Security","max-age=31536000")] if HOSTED else [])])
         return [body]

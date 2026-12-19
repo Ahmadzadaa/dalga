@@ -1048,7 +1048,7 @@ class Contract(unittest.TestCase):
         import os
         from dalga import voice
         with patch.dict(os.environ, {"ELEVENLABS_API_KEY": ""}):
-            self.assertEqual(get(self.url+"/ui/tts")[1], {"enabled": False, "voices": []})
+            self.assertEqual(get(self.url+"/ui/tts")[1], {"enabled": False, "voices": [], "stt": False})
         self.assertEqual(voice.speech_text("Qiymət: 9,00 AZN • 3 GB, qalan 4,50 AZN"),
                          "Qiymət: 9 manat , 3 giqabayt, qalan 4 manat 50 qəpik")
         sent = {}

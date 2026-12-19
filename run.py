@@ -54,7 +54,7 @@ def main():
     try:
         if hosted:
             from waitress import serve
-            serve(rt.app,host="0.0.0.0",port=port,threads=12,max_request_body_size=65536)
+            serve(rt.app,host="0.0.0.0",port=port,threads=12,max_request_body_size=3_000_000)
         else:
             print(f"Dalga | http://127.0.0.1:{port} | /chat: {'HP_URL' if url else 'local'}",flush=True)
             with server(rt,port) as srv:
