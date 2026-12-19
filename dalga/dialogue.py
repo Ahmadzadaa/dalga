@@ -422,8 +422,6 @@ def _decide(raw, rid, a, st, api, persist):
         translated = foreign.to_az(raw,lang)
         if old and re.fullmatch(r"(?:yes|yeah|yep|sure|ok|okay|да|подтверждаю)(?:[, ]+(?:please|activate it|пожалуйста))?[.! ]*",raw.strip(),re.I):
             st["quote"] = old
-        elif old and approval(translated,old):
-            return foreign.render(Answer("Təklif bağlandı.",["HP-06"],"cancelled"),lang,a)
         elif old:
             st["quote"] = old
         return foreign.render(_decide(translated, rid, a, st, api, persist), lang, a)
@@ -491,8 +489,10 @@ def _decide(raw, rid, a, st, api, persist):
                 return fail
         if re.search(r"\b(?:aktiv|sadece|tesdiq|odenisi|icaze|razi|sifaris)$",t) and len(t.split())==1:
             return Answer("Təsdiq aydın deyil. Ödəniş etmədim. Hansı paketi istəyirsiniz?",["HP-06"],"clarify")
-        if re.search(r"\b(?:gozle|deqiqe|desem|yazsam|hele|basqa paket|sadece qiymet\w*|sadece sorus\w*|amma|eger)\b",t) or (
-                re.match(r"^(?:beli|he|ok|tesdiqleyirem|raziyam)\b",t) and not ABOUT_QUOTE.search(t)):
+        changed = v and re.search(r"\bamma\b",t) and not re.search(
+            r"\b(?:gozle|deqiqe|desem|yazsam|hele|alma|etme|dayandir|yox|eger)\b",t)
+        if not changed and (re.search(r"\b(?:gozle|deqiqe|desem|yazsam|hele|basqa paket|sadece qiymet\w*|sadece sorus\w*|amma|eger)\b",t) or (
+                re.match(r"^(?:beli|he|ok|tesdiqleyirem|raziyam)\b",t) and not ABOUT_QUOTE.search(t))):
             return Answer("Təklifi bağladım. Ödəniş edilmədi. Hansı şərtləri istəyirsiniz?",["HP-06"],"cancelled")
         asking = bool(QUESTION.search(raw) or ASKS.search(t))
         if re.search(r"\b(?:belke|bilmirem|fikirlesim|fikirleserem|sonra|hele ki|emin deyil\w*|gorek)\b", t) and not v \

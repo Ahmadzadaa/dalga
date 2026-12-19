@@ -5,8 +5,8 @@ from .domain import ALLOWED, CATALOG, KB, Answer, balances, helpdesk, money, nor
 
 QUOTE_TTL = 300
 QUESTION = re.compile(r"[?？¿؟❓❔]")
-YES = r"beli|hee?|ok(?:ay|ey)?|oldu|yaxsi|raziyam|raziyiq|tamam|elbette|elbetde|tesdiqleyirem|tesdiqleyirik|tesdiq edir(?:em|ik)|qebul edirem|icaze verirem"
-COMMAND = r"al|alin|alaq|aktiv (?:et|edin|ele|eleyin|edek)|aktivlesdir(?:in|ek)?|qos(?:un|dur)?|sifaris et|ode(?:yin)?|davam et|tesdiqle"
+YES = r"beli|hee?|ok(?:ay|ey)?|oldu|olsun|davay(?:te)?|yaxsi|raziyam|raziyiq|tamam|elbette|elbetde|tesdiqleyirem|tesdiqleyirik|tesdiq edir(?:em|ik)|qebul edirem|icaze verirem"
+COMMAND = r"sadece (?:et|ele|edin|eleyin)|al|alin|alaq|aktiv (?:et|edin|ele|eleyin|edek)|aktivlesdir(?:in|ek)?|qos(?:un|dur)?|sifaris et|ode(?:yin)?|davam et|tesdiqle"
 APPROVAL = re.compile(rf"\b(?:{YES}|{COMMAND})\b")
 NUMBER = r"\d{1,5}(?:d\d{1,2})?"
 CASH = rf"({NUMBER}) *(manatliq|manat|azn|qepik)"
@@ -14,7 +14,7 @@ SOURCE = r"((?:mobil )?balans(?:im)?dan|pulqabi[mn]dan|cuzdan(?:im)?dan)"
 TERM = re.compile(rf"\b(?:({NUMBER}) plus ({NUMBER}) bolgusu|"
                   rf"{SOURCE} {CASH}|{CASH} {SOURCE}|"
                   rf"({NUMBER}) *(gb|mb|gunluk|gun|manatliq|manat|azn|qepik))\b")
-POLITE = re.compile(r"\b(?:zehmet olmasa|xahis edirem|lutfen|cox sag olun|tesekkurler|buyurun|salam)\b")
+POLITE = re.compile(r"\b(?:bir de sorusma(?:yin)?|daha sorusma(?:yin)?|sorusma(?:yin)?|zehmet olmasa|xahis edirem|lutfen|cox sag olun|tesekkurler|buyurun|salam)\b")
 OBJECT = re.compile(r"\b(?:bu|hemin|o|paketi|paket|teklifi|alisi|odenisi|onu|bunu|ile|indi|derhal|mene|men|ucun|"
                     r"internet|interneti|elave|i|u|ni|nu|liq|lik|luq|luk|dediyin|dediyiniz|gosterilen|"
                     r"bolgu|bolgunu|bolgusu|bolguyle|sertlerle|qaydada|kimi|ve)\b")
