@@ -9,11 +9,12 @@ CANCEL = r"\b(?:legv|sondur|dayandir|deaktiv|stop|imtina ed|kesdir|yigisdir|bagl
 PACK_OBJ = r"\b(?:paket|internet|net|trafik|yenilen|gb)\w*"
 BUY_VERB = r"\b(?:al|alim|almaq|qos|qosun|aktiv et|sifaris)\b"
 PROBLEM = (r"\b(?:etmir|getmir|gelmir|islemir|qosulmur|cekmir|acilmir|alinmir|tutmur|olmur|getmeyir|islemeyir|"
-           r"gonderilmir|yigilmir)\b")
+           r"gonderilmir|yigilmir|xarab\w*|nolub|ne olub|ne oldu)\b|\bne\b.{0,25}\b(?:gedir|isleyir|var)\b.{0,25}\bne\b")
 SERVICE_OBJ = r"\b(?:zeng|sms|mesaj|internet|net|xett|nomre|telefon|data|danis)\w*"
 COST = r"\b(?:pullu|pulsuz|odenisli|neceye|qiymet\w*|nece manat|haqq\w*)\b|pul (?:cix|tutul|ged|silin)\w*"
 COST_ASK = r"\?|\b\w+(?:sam|sem)\b|\b(?:mi|mu)\b|\bpullu|pulsuz"
-MINE = (r"\b(?:tarif|balans|paket|pulqab)\w*?(?:im|imiz|deyem|dayam|deyik)\b|menim (?:tarif|balans|paket)|"
+MINE = (r"\b(?:tarif|balans|paket|pulqab)\w*?(?:im|imiz|deyem|dayam|deyik)(?:de|da|den|dan|e|a|i|in)?\b|"
+        r"menim (?:tarif|balans|paket)|\b(?:qosulmusam|qosuluyam|istifade edirem)\b|"
         r"hansi tarif(?:de|da)|\btarif\w* menim\b")
 PAID_LATE = (r"\b(?:oded|odemis|yukled|yuklemis|kocurd|odenis et(?:dim|misem))\w*.*"
              r"\b(?:gelme|gorsenm|dusme|eks olunma|artma|yoxdur|catma)\w*")
@@ -33,6 +34,31 @@ def named_service(t):
     return None
 
 
+def account_read(t, a):
+    """Questions about the user's own tariff, packs or last purchase: answer from the account."""
+    has = lambda p: re.search(p, t) is not None
+    if has(r"\bson (?:aldigim|alinan|alis\w*|aldiginiz)\b|\bne almisam\b"):
+        r = a.get("last_receipt") or {}
+        if r.get("pack_id") in CATALOG:
+            p = CATALOG[r["pack_id"]]
+            return Answer(f"Son alış: {p.label}, {p.days} gün, {money(r.get('price_q', p.price))}.", [p.id, "HP-07"], "info")
+        return Answer("Hesabda tamamlanmış alış qeydi yoxdur.", ["HP-07"], "info")
+    if not has(MINE) or has(r"\bkec\w*|deyis\w*|muqayise|\bal\b|\bqos\b|qosun|legv|sondur|dayandir|nece (?:qosul|kec)|"
+                            r"yenilenmesin|yenilenme\w* (?:dayan|bagla|sondur)|yanmasin|silinmesin|qalsin|istemirem"):
+        return None
+    if has("tarif") and a["tariff"] in KB:
+        return excerpts(a["tariff"], lead=f"Hazırkı tarifiniz: {KB[a['tariff']]['title']}.")
+    if has("paket") and has("yenilen"):
+        if not a["packs"]:
+            return Answer("Aktiv əlavə paketiniz yoxdur.", ["NET-28"], "info")
+        lines = [(f"Bəli, {CATALOG[x['pack_id']].label} paketiniz avtomatik yenilənir." if x["auto_renew"] else
+                  f"Xeyr, {CATALOG[x['pack_id']].label} paketinizdə avtomatik yenilənmə aktiv deyil.")
+                 for x in a["packs"] if x["pack_id"] in CATALOG]
+        return Answer("\n".join(lines) + "\nYalnız sonuncu alınmış paket yenilənir.",
+                      [a["packs"][-1]["pack_id"], "NET-25"], "info")
+    return None
+
+
 def diagnose(t, a, state):
     """Calls, SMS or internet not working: line status, roaming, pack. Facts from the account only."""
     has = lambda p: re.search(p, t) is not None
@@ -44,6 +70,8 @@ def diagnose(t, a, state):
         ids += ["LINE-03", "LINE-04"]
     else:
         facts.append("Xəttiniz açıqdır.")
+        if not net:
+            facts.append("Hesabda problem görünmür. Telefonu söndürüb yandırın, problem qalarsa dəstəyə yazın.")
         if net:
             pack = a["packs"][-1] if a["packs"] else None
             if pack and pack["used_pct"] >= 95:
@@ -74,6 +102,9 @@ def support(t, a, state, intent):
     if has(PAID_LATE) and not has("paket|tarif"):
         state["issue"] = "Ödənişdən sonra balansım yenilənməyib. Yoxlamağınızı xahiş edirəm."
         return excerpts("PAY-03","SUP-01")
+    acct = account_read(t, a)
+    if acct:
+        return acct
     service = named_service(t)
     if service and has(CANCEL + "|" + COST + "|abune"):
         return excerpts(service)
@@ -351,6 +382,8 @@ def persistent_issue(t, a, state):
             steps.append("Xaricdəsinizsə, telefonda şəbəkə seçimini əl rejiminə keçirin və Azercell-in "
                          "tərəfdaşı olan yerli operatoru seçin.")
             ids.append("ROAM-02")
+    if not blocked and not has(r"sondur|yandir|yeniden basla|restart") and not (pack and pack["used_pct"] >= 95):
+        steps.append("Telefonu söndürüb yandırın və ya təyyarə rejimini açıb bağlayın.")
     tried = []
     if has(r"sondur|yandir|yeniden basla|restart|telefonu (?:sondur|baglayib)"):
         tried.append("Telefonu söndürüb yandırdım, kömək etmədi.")
