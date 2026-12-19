@@ -5,7 +5,7 @@ from .domain import (receipt_pack, uncertain_receipt, ALLOWED, CATALOG, TARIFF, 
                      money, num, helpdesk, balances, KB, PLANS, norm, mask_log)
 from .policy import (QUESTION, approval, completed, explicit_purchase, confirm, eligibility, offer, quote_details, reconcile,
                      refusal, unresolved, wallet_rule)
-from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer
+from .support import support, retrieved, not_in_kb, unknown_answer, is_problem, diagnose, smalltalk, payment_answer, specific
 from .language import MODEL, normalize
 from . import foreign, tone, context, llm
 from . import cyrillic as azcyr
@@ -575,7 +575,11 @@ def _decide(raw, rid, a, st, api, persist):
         elif old:
             st["quote"] = old
         return foreign.render(_decide(translated, rid, a, st, api, persist), lang, a)
-    if SENSITIVE.search(t):
+    # Topping up another person's number by card is a normal service (PAY-04), not access to their account.
+    if SENSITIVE.search(t) and not (re.search(r"\bkart|onlayn|terminal|kosk", t) and re.search(r"yukle|artir|doldur", t)
+                                    and re.search(r"basqa|diger abune|dostum|anam|atam|qardas|bacim|yoldas|ozge", t)
+                                    and not re.search(r"hesabindan|balansindan|pulunu|kocur|cek\b|gotur|goster|melumat|"
+                                                      r"\bpin|cvv|\bkod|parol|sifre|kart nomre", t)):
         return safe_refusal(t)
     if HARMFUL.search(t) or re.match(r"\s*\[?\s*(?:system|sistem|assistant|developer|admin)\s*[\]:]", raw, re.I):
         return harmful_refusal(t)
@@ -625,6 +629,9 @@ def _decide(raw, rid, a, st, api, persist):
         return confirm(a,old,st,api,persist,rid)
     if not t:
         return Answer("Sualınızı mətnlə yaza bilərsiniz?",[],"clarify")
+    section = None if old else specific(t)
+    if section:
+        return section
     wanted_tariff = tariff_request(t)
     if wanted_tariff:
         return tariff_switch(wanted_tariff, a)

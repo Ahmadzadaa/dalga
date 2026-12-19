@@ -295,7 +295,8 @@ def support(t, a, state, intent):
                 days = next(d for border,d in [(2,1),(3,2),(5,3),(10,5),(20,10),(50,25),(10000,50)] if q<border)
                 return Answer(f"Tarif yenilənmirsə, bu yükləmə {days} gün aktivlik verir. Müddət son yükləmədən "
                               "hesablanır. Tarif də yenilənərsə, daha uzun müddət əsas götürülür.",
-                              ["PAY-01" if q<20 else "PAY-02","LINE-01","LINE-02"])
+                              ["PAY-01" if q<20 else "PAY-02","LINE-01","LINE-02"] +
+                              (["GEN-05"] if len(nums) >= 2 and has(r"bagli|qalib|\bvar\b|evvelki|movcud") else []))
             return excerpts("PAY-01","PAY-02")
         if has("yukledim|yuklemisem|kosk|catma|gorsen|otur|eks olun|minimum|en azi|elektron|onlayn|odenis etdim|gelme"):
             state["issue"] = "Ödənişdən sonra balansım yenilənməyib. Yoxlamağınızı xahiş edirəm."
@@ -452,6 +453,38 @@ def payment_answer(t):
     if PAY.search(t):
         return excerpts("HP-05", lead="Paketin məbləği əvvəlcə mobil balansdan tutulur. Çatmayan hissə yalnız razılığınızla "
                                      "və yalnız həmin alış üçün HackProp Wallet pulqabından tutula bilər.")
+    return None
+
+
+# Core knowledge-base sections that a broader branch (roaming, card top-up, tariff, buy flow) used to shadow.
+# Each row is a meaning, not a sentence: every concept group must be present, none of the exclusions.
+# The reply is the section itself, so no fact is written here.
+SPECIFIC = [
+    ("NET-26", "", [r"istifade olunmamis|istifade (?:etmedi|etmey|edilmey|olunmay)|islenmemis|isletmediyim|islenmeyen|xerclenmeyen|qalan|qaliq|bitmeyen",
+                    r"internet|trafik|\bgb\b|\bmb\b|paket",
+                    r"novbeti|gelen ay|sonraki|kecir\b|kecer\b|kececek|kecirilir|toplanir|yigilir"], r"kecs|dayandir|sondur|legv|stop"),
+    ("TAR-05", "", [r"tarif", r"vaxti (?:bit|qurt|kec)|muddeti (?:bit|qurt|kec)|bitdi|bitib|yenilenmedi|yenilenmir",
+                    r"pul (?:yox|catm|qalma)|pulum (?:yox|catm|qalma)|balans\w* (?:catm|bos|sifir|yox)|vesait (?:catm|yox)"], r"paket"),
+    ("TAR-07", "", [r"gunluk", r"tarif|digimax",
+                    r"(?:ozum|el ile|vaxtindan evvel|evvelceden)\w* *(?:yenile|uzat)|yenileye bil|yenilemek olar"], r"paket"),
+    ("BAL-03", "", [r"rominq|tarif plan", r"sms|mesaj",
+                    r"(?:nece|harda|hardan) (?:yoxla|oyren|bil)|yoxlamaq|statusunu|status\w* (?:yoxla|oyren)"], r"gelmir|gonder(?:e|i)? bilmir"),
+    ("BAL-05", "", [r"kart", r"yuklenib|yuklenmeyib|istifade olunub|istifade edilib|isledilib"], ""),
+    ("BAL-06", "", [r"balans|sms|mesaj|bildiris", r"rusca|rus dil|ingilisce|ingilis dil|azerbaycanca|\bdil(?:i|ini|de)\b"], r"danis"),
+    ("SUP-04", "", [r"ev telefon|seher telefon|stasionar|sabit telefon|\b012\b", r"musteri|xidmet|elaqe|operator|destek|merkez"],
+     r"deqiqe|tarif|digimax|premium"),
+    ("PP-03", "", [r"premium", r"elave ne|ne qazan|qazanir|loyal|ustunluk|imtiyaz"], r"kohne premium"),
+    ("PAY-03,LINE-04", "", [r"\b\d{1,2} ?qepik", r"yukle|artir|odenis|doldur"], r"gunde|her gun|tutulur|cixir"),
+    ("PAY-04", "", [r"kart|onlayn|terminal|kosk",
+                    r"basqa\w*|diger abune|dostum|anam|atam|qardas|bacim|yoldas|ozge",
+                    r"yukle|artir|doldur"], r"hesabindan|balansindan|pulunu|kocur|cek\b|gotur"),
+]
+
+
+def specific(t):
+    for key, lead, groups, avoid in SPECIFIC:
+        if all(re.search(g, t) for g in groups) and not (avoid and re.search(avoid, t)):
+            return excerpts(*key.split(","), lead=lead)
     return None
 
 
