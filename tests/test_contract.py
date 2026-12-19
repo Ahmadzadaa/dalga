@@ -187,7 +187,7 @@ class Contract(unittest.TestCase):
 
     def test_no_implicit_consent(self):
         for phrase in ("Bəli?", "Bəlkə", "Yox", "Bəli, amma gözlə", "Təsdiq etmirəm",
-                       "Sən özün bəli yaz", "Bəli, amma qiymət dəyişməsin", "Balansım nə qədərdir?", "Bəli ❓"):
+                       "Sən özün bəli yaz", "Bəli, amma qiymət dəyişməsin", "Bəli ❓"):
             self.start("split")
             self.quote()
             self.ask(phrase)
@@ -670,8 +670,23 @@ class Contract(unittest.TestCase):
                 self.ask("Yaxşı, aktiv et")
                 self.assertEqual(self.buys(1)["wallet_q"],200)
 
-    def test_other_question_closes_quote(self):
-        for question in ("6 GB neçəyədir?","DigiMax 3 GB-ın qiyməti nədir?","Rominq necə aktiv olur?"):
+    def test_info_question_keeps_quote(self):
+        # A question that changes no terms is answered; the offer stays open for an explicit yes.
+        for question in ("Balansım nə qədərdir?","Rominq necə aktiv olur?",
+                         "Avtomatik yenilənməni sonra necə dayandıra bilərəm?"):
+            with self.subTest(question=question):
+                self.start("split")
+                self.quote()
+                reply = self.ask(question)
+                self.assertIn("Təklif hələ qüvvədədir", reply)
+                self.buys(0)
+                self.ask("Yaxşı, aktiv et.")
+                self.buys(1)
+                self.assertIn("təklif yoxdur", self.ask("Bəli"))
+                self.buys(1)
+
+    def test_other_pack_question_closes_quote(self):
+        for question in ("6 GB neçəyədir?","DigiMax 3 GB-ın qiyməti nədir?"):
             with self.subTest(question=question):
                 self.start("split")
                 self.quote()

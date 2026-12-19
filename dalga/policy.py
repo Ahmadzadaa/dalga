@@ -1,7 +1,7 @@
 """Only this module can construct a quote or consume consent. No model authority."""
 import re
 import time
-from .domain import ALLOWED, CATALOG, Answer, balances, helpdesk, money, norm
+from .domain import ALLOWED, CATALOG, KB, Answer, balances, helpdesk, money, norm
 
 QUOTE_TTL = 300
 # Consent is a closed vocabulary: every word must be an affirmation, an activation verb or a
@@ -154,6 +154,11 @@ def quote_details(a, op, t):
         parts.append(f"Avtomatik yenilənmə dayandırılmasa, paket hər {p.days} gündən bir yenilənir. "
                      "Pulqabına verdiyiniz razılıq yalnız bu alışa aiddir, gələcək yenilənmələrə şamil edilmir.")
         ids += [p.id, "HP-05"]
+        if re.search(r"dayandir|sondur|legv|imtina|kesmek|nece|stop", t):
+            stop = {7: "NET-10", 28: "NET-07", 1: "NET-14"}.get(p.days)
+            if stop:
+                parts.append(KB[stop]["text"])
+                ids.append(stop)
     if re.search(r"tarif|deyisecek", t):
         parts.append("Əsas tarifiniz dəyişmir, əlavə paket onunla yanaşı işləyir.")
         ids.append("GEN-01")

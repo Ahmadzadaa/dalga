@@ -44,6 +44,7 @@ ABOUT_QUOTE = re.compile(r"yenilen|bolgu|tutulacaq|tutulur|cixacaq|cixilacaq|qal
                          r"tarif\w* (?:deyis|eyni|qal)|muddet|nece gun|qiymet\w*|neceye|nece manat|"
                          r"(?:pulqab|cuzdan|wallet|mobil)\w*.*(?:ne qeder|nece)")
 OTHER_TOPIC = re.compile(r"digimax|premium|rominq|xaric|esim|kinon|yandex|saatliq|limitsiz|gunluk paket")
+KEEP_CLOSED = {"quote","purchased","rejected","cancelled","stale","no_quote","refuse","checking"}
 REF = re.compile(r"\b(?:bunu|onu|bu paketi|hemin|evvelki|eynisini|dediyin\w*|teze|yeniden|bir de|o paketi|"
                  r"bir (?:dene|eded|denesini) de|daha bir|bir dene daha|tekrar al\w*|yene al\w*)\b")
 
@@ -372,7 +373,9 @@ def _decide(raw, rid, a, st, api, persist):
             if fail:
                 fail.reply="Əvvəlki təklif ləğv edildi. "+fail.reply
                 return fail
-        if re.search(r"\b(?:belke|bilmirem|fikirlesim|fikirleserem|sonra|hele ki|emin deyil\w*|gorek)\b", t) and not v:
+        asking = bool(QUESTION.search(raw) or ASKS.search(t))
+        if re.search(r"\b(?:belke|bilmirem|fikirlesim|fikirleserem|sonra|hele ki|emin deyil\w*|gorek)\b", t) and not v \
+                and not asking:
             return Answer("Təklifi bağladım, ödəniş edilmədi. Qərar verəndə yazın, yeni təklif hazırlayım.",
                           ["HP-06"], "cancelled")
         cap = amount(t)
@@ -401,6 +404,18 @@ def _decide(raw, rid, a, st, api, persist):
                 and amount(t) in (None,p.price,b["mobile_q"],b["wallet_q"]) and a["version"]==b["version"]:
             st["quote"] = old
             return quote_details(a,old,t)
+        # An information question changes no terms: answer it and keep the open offer.
+        # Only a clear refusal, new terms or a changed account close it.
+        if asking and not v and duration(t) is None and amount(t) is None and wallet is None \
+                and not BUY.search(t) and not REF.search(t) and not re.fullmatch("beli|he|aktiv et|al|tesdiq edirem",t):
+            ans = _decide(raw, rid, a, st, api, persist)
+            if "quote" in st or st.get("checking") or st.get("hold") or a["version"] != b["version"] \
+                    or ans.event in KEEP_CLOSED:
+                return ans
+            st["quote"] = old
+            ans.reply = ans.reply.rstrip() + (f"\n\nTəklif hələ qüvvədədir: {p.label}, {p.days} gün, {money(p.price)}. "
+                                              "Aktiv edimmi?")
+            return ans
         if ("?" in raw and re.fullmatch("beli|he|aktiv et|al|tesdiq edirem",t)) or (
             re.match(r"^(beli|he|ok|tesdiq)\b",t) and not v and wallet is None and amount(t) is None):
             return Answer("Şərtsiz təsdiq almadım. Təklifi bağladım, ödəniş edilmədi. Yeni şərtləri yazın.",
