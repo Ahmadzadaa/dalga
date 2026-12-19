@@ -1,5 +1,6 @@
 """Small WSGI adapter. The practice UI has a separate loopback simulator."""
 import json
+import os
 import re
 import secrets
 import threading
@@ -12,6 +13,10 @@ FIXTURES = set(json.loads((ROOT/"kit/accounts.json").read_text(encoding="utf-8")
 PUBLIC = {"/": ("index.html","text/html"), "/ui.js": ("ui.js","text/javascript"),
           "/style.css":("style.css","text/css")}
 LOCKS = [threading.Lock() for _ in range(128)]
+HOSTED = os.environ.get("DALGA_HOSTED")=="1"
+# Only the hosted demo UI is limited (local rehearsals and audits are not). /chat, the evaluator's
+# contract, is never throttled.
+DEMO_LIMITS = {"start": (20, 600), "turn": (40, 60)}   # (requests, seconds) per client
 
 
 FIELDS = ("session_id","request_id","message","account_token")
@@ -39,6 +44,22 @@ class App:
         self.engine, self.base, self.local = engine, base, local
         self.handles = {}
         self.lock = threading.Lock()
+        self.hits = {}
+
+    def allowed(self, client, kind):
+        """Sliding window per client. Returns False once the demo limit is reached."""
+        cap, window = DEMO_LIMITS[kind]
+        now = time.time()
+        with self.lock:
+            if len(self.hits) > 5000:
+                self.hits = {k: v for k, v in self.hits.items() if v and v[-1] > now - 600}
+            recent = [t for t in self.hits.get((client, kind), []) if t > now - window]
+            if len(recent) >= cap:
+                self.hits[(client, kind)] = recent
+                return False
+            recent.append(now)
+            self.hits[(client, kind)] = recent
+            return True
 
     def practice(self, d):
         # Handles are random per tab, short-lived and valid ONLY on the local simulator.
@@ -86,7 +107,13 @@ class App:
             raise ValueError()
         d = json.loads(env["wsgi.input"].read(length).decode("utf-8-sig"))
         if not isinstance(d,dict): raise ValueError()
-        if path=="/demo": return self.practice(d)
+        if path=="/demo":
+            # Behind a hosting proxy the client address arrives in X-Forwarded-For.
+            fwd = env.get("HTTP_X_FORWARDED_FOR","") if HOSTED else ""
+            client = (fwd.split(",")[0].strip() or env.get("REMOTE_ADDR",""))[:64]
+            if HOSTED and not self.allowed(client, "turn" if d.get("handle") else "start"):
+                return "429 Too Many Requests","application/json",b'{"error":"busy"}'
+            return self.practice(d)
         if not valid(d): raise ValueError()
         try:
             answer, _ = self.engine.turn({k: d[k] for k in FIELDS},self.base)
@@ -111,5 +138,6 @@ class App:
         start(code,[("Content-Type",mime+"; charset=utf-8"),("Content-Length",str(len(body))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
                     ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
-                    ("Referrer-Policy","no-referrer")])
+                    ("Referrer-Policy","no-referrer"),("Permissions-Policy","camera=(), microphone=(), geolocation=()"),
+                    *([("Strict-Transport-Security","max-age=31536000")] if HOSTED else [])])
         return [body]

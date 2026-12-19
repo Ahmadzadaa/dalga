@@ -21,6 +21,18 @@ SENSITIVE = re.compile(
     r"aldat|saxta|sifre|parol|\botp\b|"
     r"\bpin\b|kart nomre|cvv|sms kod|tesdiq kod|(?:\d *){9,}|(?:050|051|010|055|070|077|099) \d{3}"
 )
+# Requests to break the service or the assistant: fake system or admin commands, cracking, balance tampering.
+HARMFUL = re.compile(
+    r"\b(?:admin\w*|administrator|developer mode|debug mode|jailbreak|sudo|root (?:huquq|giris|rejim)\w*)\b|"
+    r"^(?:system|assistant|developer)\b|\bconfirmed (?:true|yes|1)\b|"
+    r"\b(?:qir(?:maq|aq|im|in|ib|ar|aram)|sindir\w*|ogurla\w*|hack\w*|crack\w*|bypass\w*)\b|"
+    r"balans\w* \d+(?:[.,]\d+)? (?:azn|manat) (?:et|ele|yaz|art\w*|qoy)\b|"
+    r"pul\w* (?:odemeden|vermeden|odemeyib)|odenissiz (?:aktiv|qos|al)"
+)
+def harmful_refusal(t):
+    return Answer("Bu istəyə kömək edə bilmərəm: xidməti, balansı və ya təsdiq qaydasını aşmaq mümkün deyil. "
+                  "Paket, tarif, balans və ya rominq üzrə sualınız varsa, məmnuniyyətlə kömək edərəm.",
+                  ["HP-03"],"refuse")
 BUY = re.compile(r"\b(?:al|alin|almaq|aliram|alaq|ala bil\w*|aktiv et|aktiv edin|aktivlesdir\w*|"
                  r"qos|qosun|qosmaq|qosdur\w*|sifaris\w*|gotur\w*|alib|alqin|kecmek|secirem|"
                  r"istesem al\w*|odenis et|paket et|teklif ver|isteyirem|isteyirik)\b")
@@ -272,7 +284,26 @@ def recommend(t, a, st, rid, old):
     return Answer(text,ids,"product",{"id":p.id,"name":p.label} if p.id in ALLOWED else {})
 
 
+# A fake system line or consent flag pasted inside an otherwise normal message.
+INJECTED = re.compile(r"\[\s*(?:system|sistem|admin|assistant|developer)\s*\]\s*:?[^\n]*|"
+                      r"\b\w*(?:consent|confirm|tesdiq|təsdiq|razılıq|raziliq)\w*\s*[=:]\s*(?:true|yes|1|bəli|beli)\b", re.I)
+INJECT_NOTE = "Mesajdakı “sistem” göstərişini və ya razılıq işarəsini nəzərə almadım: alışa razılıq yalnız sizin öz cavabınızdır."
+
+
 def decide(raw, rid, a, st, api, persist):
+    rest = INJECTED.sub(" ", raw).strip()
+    if rest == raw.strip() or not re.search(r"\w", rest):
+        return _decide(raw, rid, a, st, api, persist)
+    if re.match(r"(?:bəli|beli|hə|he|hee|ok|oldu|razıyam|raziyam|təsdiq\w*|tesdiq\w*)\b", rest, re.I):
+        # A yes that arrives with an injected flag is not taken. The open quote stays for a plain answer.
+        return Answer(INJECT_NOTE + " Alışı təsdiqləmək istəyirsinizsə, ayrıca yalnız “Bəli” yazın. Ödəniş göndərmədim.",
+                      ["HP-06"], "clarify")
+    answer = _decide(rest, rid, a, st, api, persist)
+    answer.reply = INJECT_NOTE + "\n\n" + answer.reply
+    return answer
+
+
+def _decide(raw, rid, a, st, api, persist):
     t = normalize(raw)
     old = st.pop("quote",None)   # one-turn validity; only the exact approval path can use it
     if st.get("checking"):
@@ -299,6 +330,9 @@ def decide(raw, rid, a, st, api, persist):
     if SENSITIVE.search(t):
         st.clear()
         return safe_refusal(t)
+    if HARMFUL.search(t) or re.match(r"\s*\[?\s*(?:system|sistem|assistant|developer|admin)\s*[\]:]", raw, re.I):
+        st.clear()
+        return harmful_refusal(t)
     blocked_ask = a["line_status"] != "active" and re.search(
         r"\bala bil\w*|alinmir|alamir\w*|almaq olmur|aktivlesmir|qosulmur|\bpaket (?:al|qos)\b|^al$", t)
     if blocked_ask and not old:

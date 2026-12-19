@@ -652,6 +652,7 @@ function online(ok){
 }
 async function post(payload){
   const r = await fetch("/demo", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+  if (r.status === 429) throw Error("busy");
   if (!r.ok) throw Error("network");
   const d = await r.json();
   if (d.error) throw Error(d.error === "expired" ? "expired" : "start");
@@ -736,9 +737,11 @@ async function send(text){
   } catch (err) {
     await wait(Math.max(0, 900 - (performance.now() - t0)));
     quiet();
-    const expired = err.message === "expired";
-    if (!expired) online(false);
-    $("thread").append(answer({restart: true, reply: expired
+    const expired = err.message === "expired", busy = err.message === "busy";
+    if (!expired && !busy) online(false);
+    $("thread").append(answer({restart: !busy, reply: busy
+      ? "Qısa müddətdə çox sorğu göndərildi. Bir dəqiqə gözləyib yenidən yazın."
+      : expired
       ? "Söhbətin müddəti bitib. Yeni söhbət açın, hesab yenidən oxunacaq."
       : "Cavab alınmadı. Alışı təkrar göndərməyin: əvvəlcə hesabınızda paketin aktivləşib-aktivləşmədiyini yoxlayın."}));
   } finally {
